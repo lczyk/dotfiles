@@ -25,8 +25,8 @@ if [ -z "$caps" ]; then
     exit 0
 fi
 
-# meta lifts the hook fence itself and history rewrites commits, so those two
-# words alone get the same loud bold white on red as fable 5. the list is cut
+# meta lifts the hook fence itself, history rewrites commits and gh-token hands
+# over a credential, so those words alone get the same loud bold white on red as fable 5. the list is cut
 # at 40 visible chars, and a token is judged whole so a cut `metal` stays plain.
 left=40 plain="[U:" sep=
 while IFS= read -r tok; do
@@ -36,7 +36,7 @@ while IFS= read -r tok; do
     shown=${tok:0:left}
     left=$((left - ${#tok}))
     case $tok in
-        meta | history)
+        meta | history | gh-token)
             sl_paint "$SL_BRED" "$plain"
             printf '\033[1;%s;4%sm%s\033[0m' "$SL_BWHITE" "${SL_RED#3}" "$shown"
             plain=

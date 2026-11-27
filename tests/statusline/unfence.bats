@@ -68,6 +68,11 @@ fire() { printf '{}' | "$BADGE"; }
     [ "$output" = $'\033[91m[U:\033[0m\033[1;97;41mhistory\033[0m\033[91m,push]\033[0m' ]
 }
 
+@test "gh-token gets the loud background too" {
+    AGENT_UNFENCE=push,gh-token run fire
+    [ "$output" = $'\033[91m[U:push,\033[0m\033[1;97;41mgh-token\033[0m\033[91m]\033[0m' ]
+}
+
 @test "meta and history are each loud, the comma between them is not" {
     AGENT_UNFENCE=meta,history run fire
     [ "$output" = $'\033[91m[U:\033[0m\033[1;97;41mmeta\033[0m\033[91m,\033[0m\033[1;97;41mhistory\033[0m\033[91m]\033[0m' ]

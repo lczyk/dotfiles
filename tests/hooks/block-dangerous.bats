@@ -2878,3 +2878,50 @@ Generated with [Claude Code](https://claude.com/claude-code)'"
     run fire "env AGENT_UNFENCE=labels gh pr edit 12 --add-label bug"
     [ "$status" -eq 2 ]
 }
+
+# -- the gh-token capability ----------------------------------------------
+# AGENT_UNFENCE=gh-token lets the agent print the gh credential, via
+# `gh auth token` or `gh auth status -t`. the auth writes stay blocked.
+
+@test "blocks gh auth status --show-token" {
+    run fire "gh auth status --show-token"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"AGENT_UNFENCE=gh-token"* ]]
+}
+
+@test "blocks gh auth status -t" {
+    run fire "gh auth status -h github.com -t"
+    [ "$status" -eq 2 ]
+}
+
+@test "allows plain gh auth status" {
+    run fire "gh auth status"
+    [ "$status" -eq 0 ]
+}
+
+@test "gh-token allows gh auth token" {
+    AGENT_UNFENCE=gh-token run fire "gh auth token"
+    [ "$status" -eq 0 ]
+}
+
+@test "gh-token allows gh auth token piped into curl" {
+    AGENT_UNFENCE=gh-token run fire "printf 'Authorization: Bearer %s\n' \"\$(gh auth token)\" | curl -fsS -H @- https://example.com/api"
+    [ "$status" -eq 0 ]
+}
+
+@test "gh-token allows gh auth status -t" {
+    AGENT_UNFENCE=gh-token run fire "gh auth status -t"
+    [ "$status" -eq 0 ]
+}
+
+@test "gh-token does not lift gh auth login / logout / refresh / setup-git" {
+    for sub in login logout refresh setup-git; do
+        AGENT_UNFENCE=gh-token run fire "gh auth $sub"
+        [ "$status" -eq 2 ] || { echo "allowed: $sub"; false; }
+    done
+}
+
+@test "gh-token does not lift other gh writes" {
+    AGENT_UNFENCE=gh-token run fire "gh pr comment 1 --body x"
+    [ "$status" -eq 2 ]
+}

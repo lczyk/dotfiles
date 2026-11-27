@@ -14,6 +14,7 @@
 #   - bypass of commit signing
 #   - software / package installs
 #   - remote envs (ssh, scp, kubectl exec, ... -- liftable, see AGENT_UNFENCE=remote)
+#   - printing the gh credential (gh auth token -- liftable, see AGENT_UNFENCE=gh-token)
 #
 # reads are free and commits are the agent's to make (per prompt, checked by
 # the git hooks); every other git / gh write is fenced here unless the user
@@ -258,7 +259,7 @@ GH_WRITE_PATTERNS=(
     "(^|[ ;|&])gh secret (set|delete)"
     "(^|[ ;|&])gh variable (set|delete)"
     "(^|[ ;|&])gh ruleset (create|edit|delete)"
-    "(^|[ ;|&])gh auth (login|logout|refresh|setup-git|token)"
+    "(^|[ ;|&])gh auth (login|logout|refresh|setup-git)"
     "(^|[ ;|&])gh codespace (create|delete|edit|stop|cp)"
     "(^|[ ;|&])gh project (create|edit|delete|close|copy|link|unlink|mark-template|item-create|item-edit|item-delete|item-add|item-archive|field-create|field-delete)"
     "(^|[ ;|&])gh (ssh-key|gpg-key) (add|delete)"
@@ -295,6 +296,14 @@ GH_API_GRAPHQL_RE="gh api (https?://[^ ]+/)?/?graphql( |$)"
 # and stays readable.
 GH_API_OPAQUE_RE="(^|[^A-Za-z-])mutation[ ({]|--input|=@"
 GH_API_FIELD_REASON="agent is fenced to read-only gh -- \`gh api\` with field flags writes; run it yourself or disable the hook"
+
+# printing the github credential. a read, but of a secret the agent never
+# needs for gh itself -- `gh auth status -t` prints it too.
+GH_TOKEN_PATTERNS=(
+    "(^|[ ;|&])gh auth token( |$)"
+    "(^|[ ;|&])gh auth status .*(-t|--show-token)( |$)"
+)
+GH_TOKEN_REASON="this prints your github token -- the agent doesn't handle credentials by default. run it yourself. (the user can lift this for a session with AGENT_UNFENCE=gh-token.)"
 
 # bypassing commit signing.
 GPG_PATTERNS=(
@@ -825,6 +834,7 @@ _gh_text issue edit   ""  0 1
 
 check "$GPG_REASON"       "${GPG_PATTERNS[@]}"
 check "$INSTALL_REASON"   "${INSTALL_PATTERNS[@]}"
-_unfenced remote  || check "$REMOTE_REASON"  "${REMOTE_PATTERNS[@]}"
+_unfenced remote   || check "$REMOTE_REASON"   "${REMOTE_PATTERNS[@]}"
+_unfenced gh-token || check "$GH_TOKEN_REASON" "${GH_TOKEN_PATTERNS[@]}"
 
 exit 0
