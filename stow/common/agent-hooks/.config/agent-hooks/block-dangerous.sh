@@ -5,7 +5,8 @@
 #
 # categories:
 #   - destructive git (reset, force-push, filter-branch, ...)
-#   - history-mutating git (rebase, cherry-pick, reset --soft -- liftable, see AGENT_UNFENCE=history)
+#   - history-mutating git (rebase, reset --soft, cherry-pick past a -x pick of
+#     named commits -- liftable, see AGENT_UNFENCE=history)
 #   - git push (liftable, see AGENT_UNFENCE=push; force / delete / bulk forms never)
 #   - any write git op (tag, revert, config, ...)
 #   - gh pr create / gh issue create and edits of their title, body and
@@ -224,12 +225,12 @@ BRANCH_REASON="stay on the current branch -- don't create or switch branches / w
 # real risk: conflicts, duplicate commits, wrong base. `git reset --soft`
 # belongs here too but has its own per-command check below (the one `reset`
 # form that touches neither index nor worktree), which also blocks every
-# other reset under any capability.
+# other reset under any capability. `git cherry-pick` has one as well, which
+# leaves its commit-like forms open.
 HISTORY_PATTERNS=(
     "git rebase"
-    "(^|[ ;|&])git cherry-pick( |$)"
 )
-HISTORY_REASON="git rebase / cherry-pick rewrite or duplicate commits -- user prevents this by default. (the user can lift this for a session with AGENT_UNFENCE=history.)"
+HISTORY_REASON="git rebase rewrites commits -- user prevents this by default. (the user can lift this for a session with AGENT_UNFENCE=history.)"
 
 # wide `git add` -- agent must stage explicit paths, not sweep the worktree.
 # blocks -A / --all / -u / --update / --no-ignore-removal (and short-flag
@@ -628,6 +629,56 @@ while IFS= read -r cmd; do
     echo "BLOCKED: \`git reset\` is destructive past --soft. $GIT_REASON. (\`--soft\` alone is liftable with AGENT_UNFENCE=history.)" >&2
     exit 2
 done < <(_git_cmds reset)
+
+# `git cherry-pick` -- a pick of named commits with -x only adds commits on
+# top of HEAD and records where each came from, so it is a commit and needs no
+# capability. the same goes for finishing or backing out of one that stopped
+# on a conflict. everything else waits for the history capability. this is an
+# allowlist: git takes any unambiguous prefix of a long option, and an exact
+# match can't be walked around with one.
+_cherry_pick_open() {
+    local tok toks skip=0 x=0 n=0 ctl=0
+    read -ra toks <<< "$1"
+    for tok in "${toks[@]}"; do
+        tok=${tok//[\"\']/}
+        if ((skip)); then
+            skip=0
+            continue
+        fi
+        # an output redirect is the shell's, not an argument (see _read_form)
+        if [[ "$tok" =~ ^[0-9]*\> ]]; then
+            [[ "$tok" =~ ^[0-9]*\>+$ ]] && skip=1
+            continue
+        fi
+        case $tok in
+            -x) x=1 ;;
+            --no-edit) ;;
+            --continue | --abort) ((ctl++)) ;;
+            -*) return 1 ;;
+            # a second command folded onto this line can't be judged here
+            git) return 1 ;;
+            *)
+                # one commit per name: no range, no ^ / @{} rev syntax, no
+                # substitution that could expand to any of them
+                [[ "$tok" =~ ^[A-Za-z0-9][A-Za-z0-9_./~-]*$ && "$tok" != *..* ]] || return 1
+                ((n++))
+                ;;
+        esac
+    done
+    if ((ctl)); then
+        ((ctl == 1 && n == 0 && x == 0))
+    else
+        ((x && n))
+    fi
+}
+CHERRY_PICK_REASON="only \`git cherry-pick -x <commit>...\` (named commits, no ranges, no other flags), \`--continue\` and \`--abort\` are open -- each pick is a commit, so it needs the same per-prompt permission. ranges, -n, -m, strategy options, --skip, --quit and picks without -x are history ops. (the user can lift those for a session with AGENT_UNFENCE=history.)"
+if ! _unfenced history; then
+    while IFS= read -r cmd; do
+        _cherry_pick_open "${cmd#git cherry-pick}" && continue
+        echo "BLOCKED: $CHERRY_PICK_REASON" >&2
+        exit 2
+    done < <(_git_cmds cherry-pick)
+fi
 
 # `git push` -- liftable with the push capability, minus the forms that rewrite
 # or delete remote refs, skip the pre-push hook, push in bulk, or name a url or

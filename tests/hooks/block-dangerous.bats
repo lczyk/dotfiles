@@ -43,7 +43,7 @@ fire() {
     [ "$status" -eq 2 ]
 }
 
-@test "blocks git cherry-pick" {
+@test "blocks git cherry-pick without -x" {
     run fire "git cherry-pick abc1234"
     [ "$status" -eq 2 ]
 }
@@ -1037,7 +1037,8 @@ git push"
 }
 
 # -- the history capability -----------------------------------------------
-# AGENT_UNFENCE=history lifts rebase / cherry-pick / reset --soft only.
+# AGENT_UNFENCE=history lifts rebase / reset --soft / the cherry-pick forms
+# that are not open by default, and nothing else.
 # reset --hard, bare reset, and everything else stay blocked regardless.
 
 @test "history allows git rebase" {
@@ -2923,5 +2924,97 @@ Generated with [Claude Code](https://claude.com/claude-code)'"
 
 @test "gh-token does not lift other gh writes" {
     AGENT_UNFENCE=gh-token run fire "gh pr comment 1 --body x"
+    [ "$status" -eq 2 ]
+}
+
+# -- open cherry-pick forms -----------------------------------------------
+# a pick of named commits with -x is a commit, so it needs no capability, and
+# neither does finishing or backing out of a stopped one. everything else is a
+# history op.
+
+@test "allows cherry-pick -x of named commits" {
+    for cmd in "git cherry-pick -x abc1234" "git cherry-pick -x abc1234 def5678" \
+        "git cherry-pick abc1234 -x" "git cherry-pick -x origin/main~2" \
+        "git cherry-pick -x --no-edit abc1234" "git -C /repo cherry-pick -x abc1234" \
+        "git cherry-pick -x abc1234 2>&1 | tee /tmp/ai/log/pick.log" \
+        "git cherry-pick -x abc1234 > /tmp/ai/log/pick.log" \
+        "git switch -q main; git cherry-pick -x 'abc1234' && git status"; do
+        AGENT_UNFENCE=branch run fire "$cmd"
+        [ "$status" -eq 0 ] || { echo "blocked: $cmd"; false; }
+    done
+    run fire "git cherry-pick -x abc1234"
+    [ "$status" -eq 0 ]
+}
+
+@test "allows cherry-pick --continue and --abort" {
+    for cmd in "git cherry-pick --continue" "git cherry-pick --abort" \
+        "git cherry-pick --continue --no-edit" "GIT_EDITOR=true git cherry-pick --continue" \
+        "git -c core.editor=true cherry-pick --continue" \
+        "git add src/a.rs && git cherry-pick --continue"; do
+        run fire "$cmd"
+        [ "$status" -eq 0 ] || { echo "blocked: $cmd"; false; }
+    done
+}
+
+@test "blocks cherry-pick forms that are history ops" {
+    for cmd in "git cherry-pick" "git cherry-pick -x" \
+        "git cherry-pick abc1234" "git cherry-pick --no-edit abc1234" \
+        "git cherry-pick -x main..dev" "git cherry-pick -x main...dev" \
+        "git cherry-pick -x ^main dev" "git cherry-pick -x dev^" \
+        "git cherry-pick -x dev^@" "git cherry-pick -x 'HEAD@{1}'" \
+        "git cherry-pick -x -n abc1234" "git cherry-pick -x --no-commit abc1234" \
+        "git cherry-pick -xn abc1234" "git cherry-pick -x -m 1 abc1234" \
+        "git cherry-pick -x -X theirs abc1234" "git cherry-pick -X abc1234" \
+        "git cherry-pick -x --strategy=ours abc1234" \
+        "git cherry-pick -x --strategy-option theirs abc1234" \
+        "git cherry-pick -x -e abc1234" "git cherry-pick -x --edit abc1234" \
+        "git cherry-pick -x --allow-empty abc1234" "git cherry-pick -x --ff abc1234" \
+        "git cherry-pick -x --stdin" "git cherry-pick -x -- abc1234" \
+        "git cherry-pick --skip" "git cherry-pick --quit" \
+        "git cherry-pick --cont" "git cherry-pick --ab" \
+        "git cherry-pick --continue --abort" "git cherry-pick --continue abc1234" \
+        "git cherry-pick -x --abort" "git cherry-pick --abort --skip" \
+        "git cherry-pick -x \$(git rev-list main..dev)" "git cherry-pick -x \$SHAS" \
+        "git cherry-pick -x \`cat shas\`" "git cherry-pick -x abc1234 < shas" \
+        "\\git cherry-pick abc1234" "git -C /repo cherry-pick abc1234"; do
+        run fire "$cmd"
+        [ "$status" -eq 2 ] || { echo "allowed: $cmd"; false; }
+    done
+}
+
+@test "the cherry-pick block names what is open and the capability" {
+    run fire "git cherry-pick main..dev"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"git cherry-pick -x <commit>"* ]]
+    [[ "$output" == *"AGENT_UNFENCE=history"* ]]
+}
+
+@test "each cherry-pick on a line is judged on its own" {
+    for cmd in "git cherry-pick -x abc1234 && git cherry-pick def5678" \
+        "git cherry-pick -x abc1234; git cherry-pick --skip" \
+        "git cherry-pick --abort; git cherry-pick main..dev" \
+        $'git cherry-pick -x abc1234\ngit cherry-pick def5678'; do
+        run fire "$cmd"
+        [ "$status" -eq 2 ] || { echo "allowed: $cmd"; false; }
+    done
+}
+
+@test "an open cherry-pick does not vouch for the rest of the line" {
+    run fire "git cherry-pick -x abc1234 && git push origin main"
+    [ "$status" -eq 2 ]
+    run fire "git cherry-pick -x abc1234 && git rebase main"
+    [ "$status" -eq 2 ]
+}
+
+@test "history lifts the remaining cherry-pick forms" {
+    for cmd in "git cherry-pick main..dev" "git cherry-pick -n abc1234" \
+        "git cherry-pick --skip" "git cherry-pick -m 1 abc1234"; do
+        AGENT_UNFENCE=history run fire "$cmd"
+        [ "$status" -eq 0 ] || { echo "blocked: $cmd"; false; }
+    done
+}
+
+@test "no other capability lifts the remaining cherry-pick forms" {
+    AGENT_UNFENCE=branch,push,pr,issue,labels,remote,gh-token,meta run fire "git cherry-pick main..dev"
     [ "$status" -eq 2 ]
 }
