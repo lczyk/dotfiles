@@ -195,6 +195,11 @@ class Gh
     capture(repo, "run", "view", run_id, "--log-failed")
   end
 
+  # unlike `run view --log-failed`, this works before the whole run completes.
+  def job_log(repo, job_id)
+    capture_gh("api", "repos/#{repo}/actions/jobs/#{job_id}/logs")
+  end
+
   def rerun(repo, run_id)
     system("gh", "run", "rerun", run_id, "--failed", "--repo", repo)
   end
@@ -205,9 +210,13 @@ class Gh
 
   private
 
-  # stdout only: gh writes hints to stderr, which would corrupt json and logs.
   def capture(repo, *args)
-    out, err, status = Open3.capture3("gh", *args, "--repo", repo)
+    capture_gh(*args, "--repo", repo)
+  end
+
+  # stdout only: gh writes hints to stderr, which would corrupt json and logs.
+  def capture_gh(*args)
+    out, err, status = Open3.capture3("gh", *args)
     raise GhError, "#{err}#{out}" unless status.success?
 
     out
@@ -239,6 +248,34 @@ def job_counts(data)
   jobs = data["jobs"] || []
   [jobs.count { |j| j["status"] == "in_progress" },
    jobs.count { |j| j["status"] == "completed" && j["conclusion"] == "failure" }]
+end
+
+JOB_BUCKETS = %w[failed cancelled running queued waiting passed skipped].freeze
+
+def job_bucket(job)
+  case job["status"]
+  when "completed"
+    case job["conclusion"]
+    when "success", "neutral" then "passed"
+    when "skipped", "cancelled" then job["conclusion"]
+    else "failed"
+    end
+  when "in_progress" then "running"
+  when "waiting" then "waiting"
+  else "queued" # queued, pending, requested
+  end
+end
+
+# e.g. "1 failed, 1 running, 3 queued, 25 passed" -- every job, not just the
+# ones that decide what to do next.
+def job_summary(data)
+  counts = (data["jobs"] || []).map { |j| job_bucket(j) }.tally
+  parts = JOB_BUCKETS.filter_map { |b| "#{counts[b]} #{b}" if counts[b] }
+  parts.empty? ? "no jobs yet" : parts.join(", ")
+end
+
+def failed_jobs(data)
+  (data["jobs"] || []).select { |j| job_bucket(j) == "failed" }
 end
 
 # what a run's state means for the watcher:
@@ -395,24 +432,72 @@ def resolve_pr_run(env, repo, number)
   pick[:id]
 end
 
-# polls until classify_run says something other than :waiting, or :timeout
-# once the deadline (a Time, or nil for none) passes -- catches a job that
-# wedges in_progress and never completes.
+# a failed job's log is readable before the run completes, so check it against
+# the patterns as soon as the job fails instead of after the slowest job.
+# `judged` holds the job ids already reported, across polls. returns the
+# stop-on pattern if one matched.
+def judge_failed_jobs(env, repo, data, judged)
+  cfg = env.cfg
+  log = env.log
+  failed_jobs(data).each do |job|
+    id = job["databaseId"]
+    next if judged[id]
+
+    name = job["name"]
+    if cfg[:patterns].empty? && cfg[:stop_patterns].empty?
+      judged[id] = true
+      log.warn "job failed: #{name}"
+      next
+    end
+
+    logs = begin
+      env.gh.job_log(repo, id)
+    rescue GhError
+      ""
+    end
+    outcome, pattern = verdict(logs, cfg[:patterns], cfg[:stop_patterns], cfg[:ignore_case])
+    next if outcome == :unclassified # log not up yet, try again next poll
+
+    judged[id] = true
+    case outcome
+    when :stop
+      log.bad "job failed: #{name} -- stop-on pattern matched: #{pattern.inspect}"
+      return pattern
+    when :no_match
+      log.warn "job failed: #{name} -- no retry pattern matched"
+    else
+      log.info "job failed: #{name}#{" -- matched pattern: #{pattern.inspect}" if pattern}"
+    end
+  end
+  nil
+end
+
+# polls until classify_run says something other than :waiting, :stop once a
+# failed job hits a stop-on pattern, or :timeout once the deadline (a Time, or
+# nil for none) passes -- catches a job that wedges in_progress and never
+# completes.
 def wait_for_actionable(env, repo, run_id, deadline)
   poll = env.cfg[:poll]
   last = nil
+  judged = {}
+  hinted = false
   loop do
     data = state_for(env, repo, run_id)
     state = classify_run(data, cancel: env.cfg[:cancel])
     return state unless state == :waiting
     return :timeout if deadline && env.clock.now >= deadline
 
-    running, failed = job_counts(data)
-    label = "#{data['status']} (#{running} running, #{failed} failed)"
+    label = "#{data['status']} -- #{job_summary(data)}"
     if label != last
       env.log.info "status: #{label}"
-      env.log.info "rechecking every #{poll}s ..."
+      env.log.info "rechecking every #{poll}s ..." if last.nil?
       last = label
+    end
+    return :stop if judge_failed_jobs(env, repo, data, judged)
+
+    if !hinted && failed_jobs(data).any?
+      env.log.info "gh can't rerun a run in progress -- waiting for the other jobs to finish"
+      hinted = true
     end
     env.clock.sleep poll
   end
@@ -452,6 +537,9 @@ def watch(env, target)
 
     if state == :timeout
       log.bad "overall timeout (#{cfg[:timeout]}s) exceeded while waiting on run #{run_id} -- giving up"
+      return false
+    elsif state == :stop
+      log.bad "treating run #{run_id} as a real failure, giving up without waiting for it to complete"
       return false
     elsif state == :success
       log.good "run #{run_id} passed"
@@ -589,9 +677,10 @@ if ARGV.first == "--test"
   class FakeGh
     attr_reader :writes
 
-    def initialize(states: {}, logs: {}, rollups: {}, rerun_ok: true)
+    def initialize(states: {}, logs: {}, job_logs: {}, rollups: {}, rerun_ok: true)
       @states = states
       @logs = logs
+      @job_logs = job_logs
       @rollups = rollups
       @rerun_ok = rerun_ok
       @writes = []
@@ -599,6 +688,7 @@ if ARGV.first == "--test"
 
     def run_state(_repo, run_id) answer(@states, run_id) end
     def failed_logs(_repo, run_id) answer(@logs, run_id) end
+    def job_log(_repo, job_id) answer(@job_logs, job_id) end
     def pr_rollup(_repo, number) answer(@rollups, number) end
 
     def rerun(_repo, run_id)
@@ -645,8 +735,8 @@ if ARGV.first == "--test"
     [Env.new(gh: gh, clock: FakeClock.new, log: Log.new(io: io), cfg: cfg), io]
   end
 
-  def job(status, conclusion = nil)
-    { "status" => status, "conclusion" => conclusion }
+  def job(status, conclusion = nil, id: nil, name: nil)
+    { "status" => status, "conclusion" => conclusion, "databaseId" => id, "name" => name }
   end
 
   def run_data(status, conclusion = nil, jobs = [])
@@ -720,6 +810,15 @@ if ARGV.first == "--test"
     assert_equal :cancel, classify_run(STALLED, cancel: true)
     still_running = run_data("in_progress", nil, [job("in_progress"), job("completed", "failure")])
     assert_equal :waiting, classify_run(still_running, cancel: true)
+  end
+
+  test "job_summary: every job, in a fixed order" do
+    data = run_data("queued", nil, [
+      job("completed", "success"), job("queued"), job("in_progress"), job("completed", "failure"),
+      job("completed", "timed_out"), job("pending"), job("waiting"), job("completed", "skipped"),
+    ])
+    assert_equal "2 failed, 1 running, 2 queued, 1 waiting, 1 passed, 1 skipped", job_summary(data)
+    assert_equal "no jobs yet", job_summary(run_data("queued"))
   end
 
   test "pick_pr_run: latest failed run wins" do
@@ -886,6 +985,48 @@ if ARGV.first == "--test"
     env, = fake_env(gh, cancel: true)
     assert watch(env, [:run, "o/r", "1"])
     assert_equal [[:cancel, "1"], [:rerun, "1"]], gh.writes
+  end
+
+  # one job failed early, the rest still going -- gh can't rerun yet.
+  EARLY_FAIL = run_data("queued", nil, [
+    job("completed", "failure", id: 11, name: "cla-check"), job("queued"), job("completed", "success"),
+  ])
+
+  test "watch: status line counts queued jobs" do
+    env, io = fake_env(FakeGh.new(states: { "1" => [EARLY_FAIL, PASSED] }))
+    assert watch(env, [:run, "o/r", "1"])
+    assert_match(/status: queued -- 1 failed, 1 queued, 1 passed\n/, io.string)
+    assert_match(/job failed: cla-check\n/, io.string)
+    assert_equal 1, io.string.scan(/gh can't rerun a run in progress/).size
+  end
+
+  test "watch: stop-on pattern in an early failed job gives up at once" do
+    gh = FakeGh.new(states: { "1" => [EARLY_FAIL] }, job_logs: { 11 => ["flaky\nfatal"] })
+    env, io = fake_env(gh, patterns: ["flaky"], stop_patterns: ["fatal"], timeout: 3600)
+    refute watch(env, [:run, "o/r", "1"])
+    assert_empty gh.writes
+    assert_equal 0, env.clock.slept
+    assert_match(/job failed: cla-check -- stop-on pattern matched: "fatal"/, io.string)
+    assert_match(/giving up without waiting/, io.string)
+  end
+
+  test "watch: early verdict once the job log is up, rerun once complete" do
+    gh = FakeGh.new(states: { "1" => [EARLY_FAIL, EARLY_FAIL, EARLY_FAIL, FAILED, RUNNING, PASSED] },
+                    job_logs: { 11 => [GhError.new("not found"), "CLA service 503"] },
+                    logs: { "1" => ["CLA service 503"] })
+    env, io = fake_env(gh, patterns: ["CLA service"])
+    assert watch(env, [:run, "o/r", "1"])
+    assert_equal [[:rerun, "1"]], gh.writes
+    assert_equal 1, io.string.scan(/job failed: cla-check -- matched pattern: "CLA service"/).size
+  end
+
+  test "watch: early no-match is reported, the call waits for completion" do
+    gh = FakeGh.new(states: { "1" => [EARLY_FAIL, FAILED] }, job_logs: { 11 => ["boom"] },
+                    logs: { "1" => ["boom"] })
+    env, io = fake_env(gh, patterns: ["flaky"])
+    refute watch(env, [:run, "o/r", "1"])
+    assert_match(/job failed: cla-check -- no retry pattern matched/, io.string)
+    assert_match(/no retry pattern matched failed logs -- not transient/, io.string)
   end
 
   test "watch: overall timeout while a job wedges" do
