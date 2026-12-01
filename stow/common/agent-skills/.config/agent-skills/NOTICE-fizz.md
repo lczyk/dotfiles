@@ -10,3 +10,4 @@ local modifications:
 - `name:` added to each frontmatter, so the skill is found by name in every harness
 - references to files that `fizz install-skills` would put under the local skills dir point at the same files in the fizzbee repo instead
 - ascii only: em-dashes, arrows, check marks and maths signs replaced with their ascii forms
+- rewritten in lofi prose (lowercase, en-GB, borderless tables), dropped install blocks, consolidated `timeout -s KILL` into `fizz-check`, and deduplicated shared flags and gotchas across the skills

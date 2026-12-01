@@ -1,33 +1,19 @@
 ---
 name: fizz-spec
-description: >
-  Write, edit, or review FizzBee (.fizz) specifications for model checking
-  distributed systems. Use when the user asks to model a system, write a
-  formal spec, define invariants or liveness properties, or when working
-  with a .fizz file.
+description: write, edit or review fizzbee (.fizz) specifications for model checking distributed systems and app flows. use when the user asks to model a system, write a formal spec, define invariants or liveness properties, or work on a .fizz file.
 ---
 
-# FizzBee Spec Writing
+# fizz-spec
 
-FizzBee is a Python-like formal spec language built on Starlark. Specs model distributed systems; the model checker exhaustively verifies safety and liveness properties.
+fizzbee is a python-like formal spec language built on starlark. its model checker exhaustively verifies safety and liveness properties.
 
-**Full reference**: [LANGUAGE_REFERENCE.md](https://github.com/fizzbee-io/fizzbee/blob/main/examples/references/LANGUAGE_REFERENCE.md)
-**Examples index**: [README.md](https://github.com/fizzbee-io/fizzbee/blob/main/examples/references/README.md)
+references: [LANGUAGE_REFERENCE.md](https://github.com/fizzbee-io/fizzbee/blob/main/examples/references/LANGUAGE_REFERENCE.md) (check the installed release tag -- `main` can run ahead) and [examples index](https://github.com/fizzbee-io/fizzbee/blob/main/examples/references/README.md).
 
-## Installation
-
-```bash
-brew tap fizzbee-io/fizzbee && brew install fizzbee
-# Then run: fizz spec.fizz
-```
-
----
-
-## File Structure
+## file structure
 
 ```yaml
 ---
-# Optional YAML frontmatter
+# optional yaml frontmatter
 options:
   max_actions: 100
   max_concurrent_actions: 2   # 1 for single-user apps
@@ -42,33 +28,26 @@ liveness: strict
 ---
 ```
 
-Then the Fizz spec:
-1. Top-level constants
-2. Functions (pure helpers)
-3. Roles (actors/processes)
-4. Top-level actions (Init + others)
-5. Assertions
+body order: top-level constants, pure helper functions, roles, top-level actions (`Init` plus others), then assertions.
 
----
+## core syntax
 
-## Core Syntax
-
-### Constants and Global State
+### constants and global state
 
 ```python
-MAX = 10                        # constant
-State = enum('IDLE', 'RUNNING') # enum
+MAX = 10
+State = enum('IDLE', 'RUNNING')
 
 action Init:
-    counter = 0      # becomes global state variable
+    counter = 0        # becomes global state
     items = []
     server = Server()  # create role instance
 ```
 
-### Actions
+### actions
 
 ```python
-# Modifier order: [flow] [fairness] action Name
+# modifier order: [flow] [fairness] action Name
 atomic action Increment:        # atomic = no interleaving
     counter = counter + 1
 
@@ -81,22 +60,23 @@ atomic fair action Produce:     # both modifiers
     queue.append(item)
 ```
 
-**Key rules:**
-- No parameters on actions
-- `Init` runs once; all variables defined in it become global state
-- `require condition` disables the action (doesn't execute it)
-- An action is "enabled" only after it executes a simple statement (`=`, method call, `pass`)
+rules:
 
-### Roles
+- actions take no parameters.
+- `Init` runs once, and every variable defined in it becomes global state.
+- `require condition` disables the action when false.
+- an action is enabled only after it executes a simple statement (`=`, method call, `pass`).
+
+### roles
 
 ```python
-@state(ephemeral=['cache'])     # cache resets on crash
+@state(ephemeral=['cache'])     # resets on crash
 role Server:
     action Init:
-        self.data = {}          # role state (persists)
-        self.cache = {}         # ephemeral (resets on crash)
+        self.data = {}          # durable role state
+        self.cache = {}         # ephemeral
 
-    atomic func Read(key):      # function: can have params + return
+    atomic func Read(key):      # funcs take params and return values
         return self.data.get(key, None)
 
     action Write:
@@ -104,21 +84,22 @@ role Server:
         self.data[key] = self.pending[key]
 ```
 
-**Key rules:**
-- `self.*` = role state; local vars are not part of state
-- `self.__id__` = auto-generated unique ID (read-only)
-- Functions can only be called from atomic context or inside roles
-- `result = role.fn()` works; `self.x = role.fn()` crashes -- use a local var first
+rules:
 
-### Flow Modifiers
+- `self.*` is role state, while local vars are not.
+- `self.__id__` is an auto-generated read-only id.
+- fizz funcs can only be called from an atomic context or inside roles.
+- assigning a cross-role call directly to role state (`self.x = role.fn()`) crashes -- bind a local var first (`tmp = role.fn(); self.x = tmp`).
+
+### flow modifiers
 
 ```python
 atomic action AllAtOnce:        # one indivisible step
     x = 1; y = 2
 
 action SerialSteps:             # yields between statements (default)
-    x = 1                       # yield point here
-    y = 2                       # yield point here
+    x = 1
+    y = 2
 
 action Concurrent:
     parallel:                   # explores all interleavings
@@ -131,121 +112,96 @@ action Choose:
         status = "failure"
 ```
 
-### Nondeterminism
+### nondeterminism
 
 ```python
-x = oneof [1, 2, 3]            # pick one element (nondeterministic)
-x = oneof range(10)            # pick one integer 0..9
-x = oneof items                # pick one element from collection
-# Note: oneof on empty collection disables the action
+x = oneof [1, 2, 3]             # pick one element
+x = oneof range(10)             # pick 0..9
+x = oneof items                 # empty collection disables the action
 
-oneof x in items:              # for-each style: pick one x, execute body
+oneof x in items:               # pick one x, run body
     process(x)
-
-# `any` is a deprecated alias for `oneof` (emits DeprecationWarning)
-x = any items                  # old form -- still works but deprecated
 ```
 
-### Assertions
+`any` is a deprecated alias for `oneof` and collides with python's `any()`. always use `oneof`.
+
+### assertions
 
 ```python
-always assertion SafetyProp:           # must hold in ALL states
+always assertion SafetyProp:           # holds in all states
     return counter >= 0
 
-exists assertion Reachable:            # holds in AT LEAST ONE state
+exists assertion Reachable:            # holds in at least one state
     return counter == MAX
 
-transition assertion Monotonic(before, after):  # on every transition
+transition assertion Monotonic(before, after):  # holds on every step
     if after.counter != before.counter:
         return after.counter > before.counter
-    return True   # must allow stutter steps (no-change transitions)
+    return True                        # allow stutter steps
 
-eventually always assertion Stabilizes:  # eventually stable (needs fairness)
+eventually always assertion Stabilises:  # needs fairness
     return done == True
 
-always eventually assertion Progresses: # always makes progress (needs strong fairness)
+always eventually assertion Progresses:  # needs strong fairness
     return processed > 0
 ```
 
-### Symmetry Reduction
+### symmetry reduction
 
-Dramatically reduces state space for interchangeable values/actors:
+use symmetry for interchangeable values or actors to shrink the state space:
 
 ```python
-# Unique IDs (nominal = only identity matters)
+# unique ids (nominal = identity only)
 IDS = symmetry.nominal(name="id", limit=3)   # max 3 live at once
 id = IDS.fresh()
 
-# Interchangeable pool (e.g., task content)
+# interchangeable pool (grows one option at a time)
 TEXTS = symmetry.nominal(name="task", limit=3)
-v = oneof TEXTS.choices()   # grows naturally: 1 option first, then more
+v = oneof TEXTS.choices()
 
-# Symmetric roles (N! reduction for N instances)
+# symmetric roles (N! reduction)
 symmetric role Worker:
     action Init:
         self.status = "idle"
 
 workers = bag()
-workers.add(Worker())   # use bag(), not list, for symmetric roles
+workers.add(Worker())   # use bag(), never list, for symmetric roles
 ```
 
-**Symmetry limits**: set to max *coexisting* values, not total ever created.
+set symmetry `limit` to the maximum _coexisting_ values, not total ever created.
 
----
+## data types
 
-## Data Types
+type | use | example
+---|---|---
+`list` | ordered, mutable | `items = []`, `items.append(x)`
+`set` | unordered, unique, hashable | `s = set()`, `s.add(x)`
+`dict` | key-value, hashable keys | `d = {}`, `d[k] = v`
+`bag` | multiset | `b = bag()`, `b.add(x)`
+`record` | mutable named struct | `r = record(x=1, y=2)`
+`struct` | immutable named struct | `s = struct(x=1)`
+`enum` | named constants | `E = enum('A', 'B')`, `E.A`
+`genericset` / `genericmap` | non-hashable elements (local scope only) | `gs = genericset()`
 
-| Type | Use | Example |
-|---|---|---|
-| list | ordered, mutable | `items = []`, `items.append(x)` |
-| set | unordered, unique, hashable | `s = set()`, `s.add(x)` |
-| dict | key-value, hashable keys | `d = {}`, `d[k] = v` |
-| bag | multiset | `b = bag()`, `b.add(x)` |
-| record | mutable named struct | `r = record(x=1, y=2)` |
-| struct | immutable named struct | `s = struct(x=1)` |
-| enum | named constants | `E = enum('A','B')`, `E.A` |
-| genericset/genericmap | non-hashable elements (local scope only!) | `gs = genericset()` |
+## fault injection
 
----
+set `crash_on_yield: true` under `options:` to let roles crash at any yield point. fields listed in `@state(ephemeral=[...])` reset on crash while other `self.*` fields persist. cross-role function calls can also drop (message loss), so the checker explores both delivery and loss.
 
-## Fault Injection
+## gotchas
 
-```yaml
----
-options:
-  crash_on_yield: true   # roles can crash at yield points
----
-```
+- **cross-role returns** `self.x = role.fn()` crashes. assign to a local first: `tmp = role.fn(); self.x = tmp`.
+- **no tuple unpacking in `for`** `for k, v in d.items()` fails. iterate keys instead: `for k in d: v = d[k]`.
+- **role init order** define globals before creating roles that read them.
+- **`require` is not an assertion** `require x >= 0` silently disables the action. use `always assertion` for invariants.
+- **lists break symmetry** store symmetric role instances in `bag()`, not `[]`.
+- **empty `oneof` disables the action** no `require len(xs) > 0` needed.
+- **avoid `any`** `x = any([cond for ...])` is a parse error since `any` is the deprecated choice keyword. use `oneof` for choice, and `all([...])` or `len([x for x in xs if cond]) > 0` for boolean checks.
+- **fizz func calls** only valid from an atomic context or inside roles. bind the return value to a local before using it in expressions.
+- **no `is` operator** compare with `== None`, not `is None`.
 
-```python
-@state(ephemeral=['cache'])   # cache lost on crash, data persists
-role Node:
-    action Init:
-        self.data = 0    # durable
-        self.cache = 0   # ephemeral
-```
+## common patterns
 
-Cross-role function calls can also be lost (message loss simulation) -- model checker explores both delivery and loss.
-
----
-
-## Gotchas
-
-1. **Cross-role return**: `self.x = role.fn()` crashes -> use `tmp = role.fn(); self.x = tmp`
-2. **No tuple unpacking in for**: `for k, v in d.items()` fails -> `for k in d: v = d[k]`
-3. **Role Init ordering**: create globals before creating roles that depend on them
-4. **`require` != assertion**: `require x >= 0` disables action; use `always assertion` for invariants
-5. **Lists break symmetry**: use `bag()` not `[]` to hold symmetric role instances
-6. **`oneof`/`any` on empty**: disables the action (no `require len > 0` needed)
-7. **`any` keyword vs Python `any()` function**: `x = any([cond for ...])` is a parse error -- `any` is the deprecated nondeterministic choice keyword. Prefer `oneof` (no collision: `oneof` can't be an identifier). For boolean checks use `all([...])` or `len([x for x in xs if cond]) > 0`.
-8. **Function calls**: can only call fizz functions from atomic context or inside roles; extract to variable before using in expressions
-9. **`None` works**: use `== None`, not `is None` (no `is` operator)
-
----
-
-## Common Patterns
-
-### Server + Client roles
+### server and client roles
 
 ```python
 role Server:
@@ -263,7 +219,7 @@ role Client:
         self.result = None
 
     action DoRead:
-        v = server.Read("key")   # local var first!
+        v = server.Read("key")   # local var first
         self.result = v
 
 action Init:
@@ -271,7 +227,7 @@ action Init:
     client = Client()
 ```
 
-### Message queue
+### message queue
 
 ```python
 action Init:
@@ -287,7 +243,7 @@ atomic fair action Receive:
     processed = processed + [msg.id]
 ```
 
-### Dynamic roles (hire/fire)
+### dynamic roles
 
 ```python
 symmetric role Employee:
@@ -305,88 +261,38 @@ action Fire:
     employees = bag([e for e in employees if e.__id__ != target.__id__])
 ```
 
----
+## modelling e2e behaviour and requirements
 
-## Modeling E2E Behavior and Requirements
+specs also work for user-facing apps, ui flows and product contracts, feeding straight into `fizz-mbt`.
 
-Use this pattern when modeling user-facing apps, UI flows, or product requirements -- not just distributed protocols. The spec becomes both a formal model and a contract for model-based testing (MBT).
+app type | roles
+---|---
+single-user local app (todomvc) | `role App`
+client-server or localStorage | `role System` + `role User`
+marketplace | `role System` + `role Seller` + `role Buyer`
+multi-role service | `role System` + one role per user type
 
-### Role Design
+`System` holds authoritative state (db, localStorage, server) without tying the spec to an impl. user roles hold view state, selections and form inputs. a single `App` role is enough when storage and ui never diverge.
 
-| App type | Roles |
-|---|---|
-| Single-user local app (TodoMVC) | `role App` -- one role for everything |
-| Client-server or localStorage | `role System` + `role User` |
-| Marketplace | `role System` + `role Seller` + `role Buyer` |
-| Multi-role service | `role System` + one role per user type |
-
-**`System`** holds the authoritative application state (what the DB / localStorage / server knows). It is implementation-agnostic -- the same spec works whether state lives in localStorage, a REST API, or a database.
-
-**User roles** hold what the user sees and controls: their current view, selections, form inputs. Each user type gets its own role.
-
-**Single `App` role** is fine for purely local apps with no meaningful gap between storage and UI state (e.g., TodoMVC where shown_todos is always derived from the store).
-
-### Front matter for interactive apps
+for interactive apps, turn off liveness and deadlock detection and cap concurrency to one user:
 
 ```yaml
 ---
-liveness: "false"          # no liveness assertions needed for UI specs
-deadlock_detection: false  # interactive apps don't deadlock
+liveness: "false"
+deadlock_detection: false
 options:
-  max_concurrent_actions: 1  # one user at a time
+  max_concurrent_actions: 1
 ---
 ```
 
-### MBT-ready spec conventions
+### mbt-ready conventions
 
-Four conventions make a spec directly usable for model-based testing:
+- **explicit view state** store what the user sees in its own field (e.g. `self.shown_todos`) updated by a `refresh()` helper, rather than recomputing on the fly.
+- **index-based picks** select items by index into the view list (`idx = oneof range(len(self.shown_todos))`) so the mbt adapter receives `args[0]` as a rendered-list index.
+- **symmetry ids for generated records** prefer symmetry over integer counters to keep the state space small: `symmetry.nominal` when only identity matters (uuid v4), `symmetry.ordinal` when relative order matters (uuid v7, insertion order), and `symmetry.interval` when numeric distance matters (sequence numbers, timestamps).
+- **named input constants** collect user strings into top-level constants (e.g. `TODO_STRINGS`) so the adapter's `OverridesProvider` can swap them for fuzzed values, keeping edge cases like `WHITESPACE_STRINGS = (" ", "")` separate.
 
-**1. Explicit view state** -- store what the user sees as a separate field, not recomputed on the fly:
-
-```python
-role System:
-    action Init:
-        self.todos = {}        # authoritative store (localStorage / DB)
-        self.shown_todos = []  # derived view -- maps to visible DOM items
-
-    atomic func refresh():
-        self.shown_todos = [self.todos[id] for id in self.todos]
-```
-
-**2. Index-based picks** -- actions that select an item use an index into the view list, not an ID. This matches how the adapter calls the action (args[0] = index into rendered list):
-
-```python
-atomic action DeleteTodo:
-    require len(self.shown_todos) > 0
-    idx = oneof range(len(self.shown_todos))   # args[0] in adapter
-    t = self.shown_todos[idx]
-    self.todos.pop(t.id)
-    self.refresh()
-```
-
-**3. IDs for generated records** -- if the spec creates records with opaque IDs (todos, tickets, bookings), prefer symmetry values over integer counters. This keeps the state space compact without sacrificing correctness:
-- `symmetry.nominal` -- only identity matters, no ordering (UUID v4-style IDs)
-- `symmetry.ordinal` -- relative order matters but not distance (UUID v7-style IDs, insertion order)
-- `symmetry.interval` -- numeric distance matters (sequence numbers, timestamps, version counters)
-
-```python
-IDS = symmetry.nominal(name="id", limit=MAX_ITEMS)  # limit = max coexisting IDs
-id = IDS.fresh()                                     # allocate a new unique ID
-```
-
-**4. Named input constants** -- collect all user-supplied strings into top-level constants so the adapter's `OverridesProvider` can replace them with fuzz-generated values:
-
-```python
-TODO_STRINGS = ("Buy milk", "Walk dog", "Write spec")   # overridable
-WHITESPACE_STRINGS = (" ", "")                           # leave as-is
-
-atomic action AddTodo:
-    raw = oneof TODO_STRINGS + WHITESPACE_STRINGS
-    title = raw.strip()
-    ...
-```
-
-### Full example skeleton
+### skeleton
 
 ```python
 ---
@@ -402,8 +308,8 @@ INPUT_STRINGS = ("hello", "world", "foo")
 
 role System:
     action Init:
-        self.items = {}        # id -> record
-        self.view = []         # filtered/sorted view shown to user
+        self.items = {}
+        self.view = []
 
     atomic func refresh():
         self.view = [self.items[id] for id in self.items]
@@ -432,19 +338,15 @@ always assertion ItemsBounded:
     return len(system.items) <= MAX_ITEMS
 ```
 
-Once the spec is ready, use the **`fizz-mbt` skill** to generate adapter code (TypeScript/Playwright, Go, Rust, or Java) that connects the spec to the real system under test.
+once the spec passes, use `fizz-mbt` to scaffold and wire adapters against the real system.
 
----
+## reference examples
 
-## Reference Examples (by topic)
-
-Reference specs in the fizzbee repo, one per feature:
-- [01-02-atomic-action](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/01-02-atomic-action) -- basics: init, atomic action, assertion
-- [09-01-always-assertion](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/09-01-always-assertion), [09-02-exists-assertion](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/09-02-exists-assertion), [09-03-transition-assertion](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/09-03-transition-assertion) -- always/exists/transition assertions
+- [01-02-atomic-action](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/01-02-atomic-action) -- init, atomic action, assertion
+- [09-01-always-assertion](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/09-01-always-assertion), [09-02-exists-assertion](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/09-02-exists-assertion), [09-03-transition-assertion](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/09-03-transition-assertion) -- always, exists and transition assertions
 - [11-01-simple-role](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/11-01-simple-role) -- two-role communication
 - [13-02-01-two-phase-commit](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/13-02-01-two-phase-commit) -- distributed protocol
-- [14-03-role-crash-ephemeral](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/14-03-role-crash-ephemeral) -- crash-on-yield, ephemeral state
-- [16-02-symmetric-roles](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/16-02-symmetric-roles), [16-05-nominal-symmetry](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/16-05-nominal-symmetry) -- symmetric roles, nominal symmetry
+- [14-03-role-crash-ephemeral](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/14-03-role-crash-ephemeral) -- crash-on-yield and ephemeral state
+- [16-02-symmetric-roles](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/16-02-symmetric-roles), [16-05-nominal-symmetry](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/16-05-nominal-symmetry) -- symmetric roles and nominal symmetry
 
-Full examples index: [examples/references/README.md](https://github.com/fizzbee-io/fizzbee/blob/main/examples/references/README.md)
-All 100+ examples on GitHub: https://github.com/fizzbee-io/fizzbee/tree/main/examples/references
+full index: [examples/references/README.md](https://github.com/fizzbee-io/fizzbee/blob/main/examples/references/README.md) (100+ specs under `examples/references`).

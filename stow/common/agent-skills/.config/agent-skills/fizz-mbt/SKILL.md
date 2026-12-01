@@ -1,93 +1,63 @@
 ---
 name: fizz-mbt
-description: >
-  Create model-based tests (MBT) connecting a FizzBee spec to a real system
-  under test (SUT). Use when the user has a .fizz spec and wants to generate
-  and run tests against a TypeScript/Playwright UI, Go service, Rust library,
-  or Java application. Also use when working with fizzbee-mbt adapter code
-  in any of these languages.
+description: create model-based tests (mbt) connecting a fizzbee spec to a real system under test (sut). use when the user has a .fizz spec and wants to generate and run tests against a typescript/playwright ui, go service, rust library, or java app, or when working with fizzbee-mbt adapter code.
 ---
 
-# FizzBee Model-Based Testing (MBT)
+# fizz-mbt
 
-FizzBee MBT generates exhaustive test sequences from a verified Fizz spec and runs them against the real system under test (SUT).
+fizzbee mbt generates exhaustive test sequences from a verified `.fizz` spec and drives them against the real system under test (sut). examples: https://github.com/fizzbee-io/fizzbee-mbt-examples.
 
-**Examples**: https://github.com/fizzbee-io/fizzbee-mbt-examples
+## language support
 
-## Installation
+feature | typescript | go | rust | java
+---|---|---|---|---
+sequential testing | yes | yes | yes | yes
+concurrent testing | yes (cooperative) | yes | yes | yes
+`StateGetter` / `SnapshotStateGetter` | yes | yes | yes | yes
+sentinels (`IGNORE`) | yes | yes | yes | yes
+`AfterActionHook` | yes | -- | -- | --
+`OverridesProvider` (fuzzing) | yes | -- | -- | --
+playwright utilities | yes | -- | -- | --
 
-```bash
-# fizzbee (model checker)
-brew tap fizzbee-io/fizzbee && brew install fizzbee
+typescript and go have the broadest support, with typescript as the primary target for ui / e2e tests.
 
-# fizzbee-mbt (test runner + server)
-brew tap fizzbee-io/fizzbee-mbt && brew install fizzbee-mbt
-```
+## workflow
 
----
+1. verify the spec (`timeout -s KILL 60 fizz spec.fizz` -> `PASSED`).
+2. scaffold adapters with `fizz mbt-scaffold`.
+3. implement the adapter methods.
+4. start the mbt server: `fizzbee-mbt-server --states_file out/run_<timestamp>/`.
+5. run the test suite.
 
-## Language Support Overview
+## scaffold commands
 
-| Feature | TypeScript | Go | Rust | Java |
-|---|---|---|---|---|
-| Sequential testing | yes | yes | yes | yes |
-| Concurrent testing | yes (cooperative) | yes | yes | yes |
-| StateGetter | yes | yes | yes | yes |
-| SnapshotStateGetter | yes | yes | yes | yes |
-| Sentinel values (IGNORE) | yes | yes | yes | yes |
-| AfterActionHook | yes | -- | -- | -- |
-| OverridesProvider (fuzzing) | yes | -- | -- | -- |
-| Playwright utilities | yes | -- | -- | -- |
-
-TypeScript and Go have the broadest feature support. TypeScript is the primary language for UI/E2E testing.
-
----
-
-## Workflow
-
-1. Write and verify the `.fizz` spec: `fizz spec.fizz` -> PASSED
-2. Scaffold: `fizz mbt-scaffold --lang <lang> --gen-adapter --out-dir <dir> spec.fizz`
-3. Implement the adapter methods
-4. Start the MBT server: `fizzbee-mbt-server --states_file out/run_<timestamp>/`
-5. Run tests
-
----
-
-## Scaffold Commands
-
-```bash
-# TypeScript
+```sh
+# typescript
 fizz mbt-scaffold --lang typescript --gen-adapter --out-dir src/fizztests/ spec.fizz
 
-# Go
+# go
 fizz mbt-scaffold --lang go --go-package myapp --gen-adapter --out-dir fizztests/ spec.fizz
 
-# Rust
+# rust
 fizz mbt-scaffold --lang rust --gen-adapter --out-dir src/fizztests/ spec.fizz
 
-# Java
+# java
 fizz mbt-scaffold --lang java --java-package org.example.myapp --gen-adapter --out-dir fizztests/ spec.fizz
 ```
 
-Three files are generated per spec:
+scaffolding creates three files per spec:
 
-| File | Description | Edit? |
-|---|---|---|
-| `*_interfaces.ts/go/rs/java` | Role + model interfaces from spec | No |
-| `*_adapters.ts/go/rs/java` | Stub methods to implement | **Yes** |
-| `*_test.ts/go/rs/java` | Test runner wiring | No |
+file | role | edit
+---|---|---
+`*_interfaces.*` | role and model interfaces from the spec | no
+`*_adapters.*` | stub methods to implement | yes
+`*_test.*` | test runner wiring | no
 
----
+## typescript and playwright
 
-## TypeScript / Playwright
+project dep: `@fizzbee/mbt`.
 
-### Setting Up
-
-```bash
-npm install @fizzbee/mbt
-```
-
-### Model Structure
+### model adapter
 
 ```typescript
 import { Model, Role, StateGetter, AfterActionHook, OverridesProvider,
@@ -98,22 +68,18 @@ export class MyModelAdapter implements MyModel, AfterActionHook, OverridesProvid
   private page?: Page;
 
   async init(): Promise<void> {
-    // Called before each test run -- set up browser page, reset app state
     this.page = await browser.newPage();
     await this.page.goto('http://localhost:3000');
   }
 
   async cleanup(): Promise<void> {
-    // Called after each test run -- close the page
     await this.page?.close();
   }
 
   async cleanupAll(): Promise<void> {
-    // Called once at the very end -- close the browser
     await browser.close();
   }
 
-  // Called after every action -- wait for UI to settle
   async afterAction(): Promise<void> {
     await waitForDOMSettled(this.page!, { debounceTimeout: 1 });
   }
@@ -124,39 +90,17 @@ export class MyModelAdapter implements MyModel, AfterActionHook, OverridesProvid
 }
 ```
 
-### Playwright Best Practices
+### playwright rules
 
-**Use `waitForDOMSettled`, never `waitForTimeout` or `slowMo`:**
-```typescript
-// Good: precise: waits for DOM mutations to stop
-await waitForDOMSettled(page, { debounceTimeout: 1 });
+- **wait with `waitForDOMSettled`, never `waitForTimeout` or `slowMo`** arbitrary delays flake on slow machines, while `waitForDOMSettled(page, { debounceTimeout: 1 })` waits for dom mutations to stop.
+- **use role and test-id locators** prefer `getByRole` and `getByTestId` over brittle css selectors like `locator('.todo-item')`.
+- **no `expect()` in adapter actions** fizzbee validates via `always assertion` and `getState()`. adapter actions should only drive the ui.
+- **no parallel ui runs** playwright is not thread-safe, so set `'max-parallel-runs': 0` in `getTestOptions()` (e.g. `'max-seq-runs': 1000`, `'max-fuzz-seq-runs': 4`, `'max-actions': 10`).
 
-// Bad: fragile: arbitrary delay, flaky on slow machines
-await page.waitForTimeout(500);
-```
+### state comparison and sentinels
 
-**Use role-based and test-ID locators, not CSS selectors:**
-```typescript
-// Good: semantic locators -- survive UI refactors
-const input = page.getByRole('textbox', { name: 'What needs to be done?' });
-const item = page.getByTestId('todo-item').nth(index);
-const btn = item.getByRole('button', { name: 'Delete' });
+expose dom or storage state from `getState()`. use `IGNORE` for non-deterministic fields (like db-generated ids) and a fresh `ignored()` per entry for uncompared map keys so the map keeps its real size:
 
-// Bad: brittle -- breaks on class/structure changes
-const item = page.locator('.todo-item').nth(index);
-```
-
-**Do not use `expect` assertions in adapter actions.** FizzBee drives the assertions from the spec's `always assertion` blocks and state comparison -- `expect` in the adapter fights against that model. Just execute the action:
-```typescript
-async actionUserAddsItem(args: Arg[]): Promise<any> {
-  const title = args[0].toString();
-  await page.getByRole('textbox', { name: 'What needs to be done?' }).fill(title);
-  await page.getByRole('textbox', { name: 'What needs to be done?' }).press('Enter');
-  // No expect() here -- FizzBee handles validation
-}
-```
-
-**Use `getState()` to expose DOM/storage state for assertion:**
 ```typescript
 async getState(): Promise<Record<string, any>> {
   const items = await page.evaluate(() => {
@@ -166,8 +110,8 @@ async getState(): Promise<Record<string, any>> {
 
   const todos = new Map<any, any>();
   for (const item of items) {
-    todos.set(ignored(), {    // ignored() = unique placeholder key
-      id: IGNORE,             // IGNORE = field not compared
+    todos.set(ignored(), {
+      id: IGNORE,
       title: item.title,
       completed: item.completed,
     });
@@ -176,46 +120,15 @@ async getState(): Promise<Record<string, any>> {
 }
 ```
 
-**No parallel tests for UI:**
-```typescript
-export function getTestOptions(): Record<string, any> {
-  return {
-    'max-seq-runs': 1000,
-    'max-parallel-runs': 0,     // Playwright is not thread-safe
-    'max-fuzz-seq-runs': 4,
-    'max-actions': 10,
-  };
-}
-```
+### fuzzing with `OverridesProvider`
 
-### Sentinel Values
-
-Use when state contains non-deterministic or intentionally ignored fields:
-
-```typescript
-import { IGNORE, ignored } from '@fizzbee/mbt';
-
-// IGNORE: field exists but value is not compared (e.g. DB-generated IDs)
-return { id: IGNORE, title: 'Buy milk', done: false };
-
-// ignored(): unique placeholder for map keys that aren't compared
-// Use a fresh ignored() per entry so the map has the right size
-const todos = new Map();
-todos.set(ignored(), { title: 'Buy milk', completed: false });
-todos.set(ignored(), { title: 'Walk dog', completed: true });
-return { todos };
-```
-
-### Fuzzing with OverridesProvider
-
-Override Fizz constants with generated test data:
+replace top-level spec constants with seeded `fast-check` samples per fuzz run:
 
 ```typescript
 import fc from 'fast-check';
 import { OverridesBuilder, FuzzOptions, Tuple } from '@fizzbee/mbt';
 
 provideOverrides(builder: OverridesBuilder, options: FuzzOptions): void {
-  // Generate diverse inputs using fast-check, reproducible via seed
   const samples = fc.sample(
     fc.string({ unit: 'grapheme', minLength: 1, maxLength: 30 }),
     { seed: options.seed, numRuns: 3 }
@@ -224,11 +137,9 @@ provideOverrides(builder: OverridesBuilder, options: FuzzOptions): void {
 }
 ```
 
-The Fizz spec defines `TODO_STRINGS` as a constant; the override replaces it per fuzz run with generated values.
+## go
 
----
-
-## Go
+module dep: `github.com/fizzbee-io/fizzbee/mbt/lib/go`.
 
 ```go
 type MyRoleAdapter struct { sut *MySUT }
@@ -237,7 +148,6 @@ func (a *MyRoleAdapter) ActionDoThing(args []mbt.Arg) (any, error) {
     return nil, a.sut.DoThing(context.Background())
 }
 
-// Optional: expose state for assertions
 func (a *MyRoleAdapter) GetState() (map[string]any, error) {
     v, err := a.sut.GetValue()
     return map[string]any{"value": v}, err
@@ -260,37 +170,24 @@ func (m *MyModelAdapter) GetRoles() (map[mbt.RoleId]mbt.Role, error) {
 }
 ```
 
-Run tests:
-```bash
-# Terminal 1
-fizzbee-mbt-server --states_file specs/out/run_<timestamp>/
+run the server in one terminal (`fizzbee-mbt-server --states_file specs/out/run_<timestamp>/`) and `go test ./fizztests` in another.
 
-# Terminal 2
-go test ./fizztests
-go get github.com/fizzbee-io/fizzbee/mbt/lib/go
-```
+## starlark to host type mapping
 
----
+starlark | typescript | go | rust
+---|---|---|---
+`int` | `number` (int) | `int64` | `i64`
+`float` | `number` | `float64` | `f64`
+`bool` | `boolean` | `bool` | `bool`
+`string` | `string` | `string` | `String`
+`list` / `tuple` / `set` | `any[]` | `[]any` | `Vec<Value>`
+`dict` | `Map<any,any>` | `map[any]any` | `HashMap<Value,Value>`
+`None` | `null` | `nil` | `None`
+`record` / `struct` | `Record<string,any>` | `map[string]any` | `HashMap<String,Value>`
 
-## Starlark -> Host Language Type Mapping
+## implementation tips
 
-| Starlark | TypeScript | Go | Rust |
-|---|---|---|---|
-| `int` | `number` (int) | `int64` | `i64` |
-| `float` | `number` | `float64` | `f64` |
-| `bool` | `boolean` | `bool` | `bool` |
-| `string` | `string` | `string` | `String` |
-| `list`/`tuple`/`set` | `any[]` | `[]any` | `Vec<Value>` |
-| `dict` | `Map<any,any>` | `map[any]any` | `HashMap<Value,Value>` |
-| `None` | `null` | `nil` | `None` |
-| record/struct | `Record<string,any>` | `map[string]any` | `HashMap<String,Value>` |
-
----
-
-## Implementation Tips
-
-- Implement `Init()` + `getRoles()` first, run tests, then implement actions one by one
-- Return `NotImplementedError` / `mbt.ErrNotImplemented` for unimplemented actions -- the runner skips them rather than failing
-- Keep `cleanup()` lightweight -- it runs between every test trace
-- Keep `cleanupAll()` for expensive teardown (close browser, connection pool) -- runs once at end
-- For concurrent testing: if the SUT isn't thread-safe, set `max-parallel-runs: 0`
+- wire `Init()` and `getRoles()` first, run the suite, then fill in actions one by one.
+- return `NotImplementedError` / `mbt.ErrNotImplemented` for unfinished actions so the runner skips them cleanly.
+- keep `cleanup()` cheap since it runs between every trace, and put browser / pool teardown in `cleanupAll()`.
+- set `max-parallel-runs: 0` if the sut is not thread-safe.
