@@ -205,9 +205,10 @@ class Gh
 
   private
 
+  # stdout only: gh writes hints to stderr, which would corrupt json and logs.
   def capture(repo, *args)
-    out, status = Open3.capture2e("gh", *args, "--repo", repo)
-    raise GhError, out unless status.success?
+    out, err, status = Open3.capture3("gh", *args, "--repo", repo)
+    raise GhError, "#{err}#{out}" unless status.success?
 
     out
   end
