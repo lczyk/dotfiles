@@ -20,3 +20,4 @@ settings.local.json
 # copilot runtime state is globally ignored; this package contains only the
 # tracked instruction, skill, hook, and user-settings payload.
 !stow/common/copilot/.copilot/
+stow/common/copilot/.copilot/settings.json.lock
