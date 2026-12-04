@@ -22,17 +22,17 @@ setup() {
     [ "$(readlink "$REPO/stow/common/kimi-code/.kimi-code/AGENTS.md")" = "../../agent-guidance/.config/agent-guidance/workflow.md" ]
 
     for harness in claude codex copilot; do
-        for skill in caveman caveman-commit grill-me lofi to-issue fizz fizz-check fizz-debug fizz-mbt fizz-spec; do
+        for skill in caveman caveman-commit grill-me lofi to-issue fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review; do
             [ "$(readlink "$REPO/stow/common/$harness/.${harness}/skills/$skill")" = "../../../agent-skills/.config/agent-skills/$skill" ]
         done
     done
     [ "$(readlink "$REPO/stow/common/claude/.claude/skills/to-pr")" = "../../../agent-skills/.config/agent-skills/to-pr" ]
 
-    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec; do
+    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review; do
         [ "$(readlink "$REPO/stow/common/kimi-code/.kimi-code/skills/$skill")" = "../../../agent-skills/.config/agent-skills/$skill" ]
     done
 
-    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec; do
+    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review; do
         [ "$(readlink "$REPO/stow/common/hax/.config/hax/skills/$skill")" = "../../../../agent-skills/.config/agent-skills/$skill" ]
     done
 }
@@ -70,7 +70,7 @@ setup() {
         "$TARGET/.kimi-code/statusline.d/30-context.sh"; do
         [ -r "$path" ]
     done
-    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec; do
+    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review; do
         [ -r "$TARGET/.kimi-code/skills/$skill/SKILL.md" ]
     done
 }
