@@ -35,6 +35,10 @@ setup() {
     for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review; do
         [ "$(readlink "$REPO/stow/common/hax/.config/hax/skills/$skill")" = "../../../../agent-skills/.config/agent-skills/$skill" ]
     done
+
+    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review; do
+        [ "$(readlink "$REPO/stow/common/pi/.pi/agent/skills/$skill")" = "../../../../agent-skills/.config/agent-skills/$skill" ]
+    done
 }
 
 @test "stow resolves cross-package agent links" {
@@ -72,6 +76,7 @@ setup() {
     done
     for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review; do
         [ -r "$TARGET/.kimi-code/skills/$skill/SKILL.md" ]
+        [ -r "$TARGET/.pi/agent/skills/$skill/SKILL.md" ]
     done
 }
 
