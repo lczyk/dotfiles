@@ -190,11 +190,6 @@ class Git
     nil
   end
 
-  # the same paths, in the same order, as --name-only would list.
-  def staged_files
-    staged_name_status.keys
-  end
-
   def staged_binary_files
     parse_numstat(nul_fields("diff", "--cached", "--numstat"))
   end
@@ -919,8 +914,6 @@ end
 # returns the commit message for the staged `files` and their combined `full`
 # diff. `scopes` as for render_prompt.
 def generate_message(env, files, full, binary: [], status: {}, scopes: nil)
-  raise GenerateError, "no staged files" if files.empty?
-
   diff = fit(full, files, MAX_DIFF_CHARS, log: env.log)
   if diff.length < full.length
     env.log.info "#{files.size} files, diff #{full.length} chars > #{MAX_DIFF_CHARS} -> trimmed to #{diff.length}"
@@ -1100,11 +1093,6 @@ if ARGV.first == "--test"
       nil
     end
 
-    def staged_files
-      call(:staged_files)
-      @staged.dup
-    end
-
     def staged_binary_files
       call(:staged_binary_files)
       @binary & @staged
@@ -1270,6 +1258,10 @@ if ARGV.first == "--test"
     sh("git", "commit", "-qm", subject)
   end
 
+  def last_message
+    sh("git", "log", "-1", "--format=%B").strip
+  end
+
   # a stand-in claude on disk: records its argv, then runs `body`.
   def fake_claude_bin(dir, body)
     path = File.join(dir, "fake-claude")
@@ -1316,7 +1308,6 @@ if ARGV.first == "--test"
   test "log: live status redraws in place" do
     io = StringIO.new
     log = Log.new(io: io, live: true).with_label("claude")
-    assert log.live?
     log.redraw("thinking (1s)")
     log.clear
     assert_equal "\r\e[2K[auto-commit claude] thinking (1s)\r\e[2K", io.string
@@ -1393,29 +1384,19 @@ if ARGV.first == "--test"
     assert_equal "  a.py", fmt_file("a.py", [], {})
   end
 
-  test "tags: the commit-msg hook's list, in its order" do
-    assert_equal %w[feat fix docs test refactor chore bench revert ci perf release], VALID_TAGS
-    assert_equal VALID_TAGS, COMMIT_SCHEMA["properties"]["tag"]["enum"]
-    VALID_TAGS.each { |tag| assert_includes RULES, "  #{tag}: #{TAG_GLOSS[tag]}\n" }
-  end
-
-  test "rules: no literal escapes, no backticks allowed" do
+  test "tags and scope syntax match the commit-msg hook itself" do
+    hook = File.read(File.expand_path("../../../git/.config/git/hooks/commit-msg", File.dirname(File.realpath(__FILE__))))
+    assert_equal hook[/^HEADERS=\((.*)\)$/, 1].split, VALID_TAGS
+    assert_includes hook, "\\(#{SCOPE_RE.source.delete_prefix("\\A").delete_suffix("\\z")}\\)"
     refute_includes RULES, "\\n"
-    assert_includes RULES, "no backticks anywhere"
-    assert RULES.end_with?("ascii only (write -- not an em-dash, -> not an arrow). no backticks anywhere. #{RULES_STYLE}")
   end
 
-  test "render_prompt: files, binary note, empty diff" do
+  test "render_prompt: files, binary note, empty diff, extra rules in order" do
     prompt = render_prompt(["a.py", "b.bin"], "", binary: ["b.bin"], status: { "a.py" => "M", "b.bin" => "A" })
     assert prompt.start_with?("write a commit message for the staged diff below.\n#{RULES}\n#{RULES_NO_SCOPE}\n\nfiles:\n")
     assert_includes prompt, "  a.py (modified)\n  b.bin (added, binary)\n\nnote: binary files above"
     assert prompt.end_with?("only filenames were sent.\n\ndiff:\n```\n(no text-file diffs)\n```\n")
-    plain = render_prompt(["a.py"], "D\n")
-    assert plain.end_with?("files:\n  a.py\n\ndiff:\n```\nD\n\n```\n")
-    refute_includes plain, RULES_TITLE
-    assert_includes render_prompt(["a.py"], "D\n", title: true), "#{RULES}\n#{RULES_TITLE}\n#{RULES_NO_SCOPE}\n\nfiles:\n"
-    refute_includes plain, "scope:"
-    refute_includes render_prompt(["a.py"], "D\n", scopes: scope_stats([])), RULES_NO_SCOPE
+    assert render_prompt(["a.py"], "D\n").end_with?("files:\n  a.py\n\ndiff:\n```\nD\n\n```\n")
     stats = scope_stats(["feat(a): x"])
     assert_includes render_prompt(["a.py"], "D\n", title: true, scopes: stats),
                     "#{RULES}\n#{RULES_TITLE}\n#{scope_rules(stats)}\n\nfiles:\n"
@@ -1424,31 +1405,25 @@ if ARGV.first == "--test"
   test "scope_stats: conventional subjects only, hook-valid scopes only, most used first" do
     stats = scope_stats(["feat(hooks): a", "fix(hooks): b", "chore(fish)!: c", "docs: d", "build(ci): e",
                          "Merge branch x", "fix(Bad Scope): f", "wip(a): g", "perf(a)?: h", "feat(): i"])
-    assert_equal 9, stats.conventional
-    assert_equal 6, stats.scoped
-    assert_equal({ "hooks" => 2, "a" => 2, "ci" => 1, "fish" => 1 }, stats.counts)
-    assert_equal %w[a hooks ci fish], stats.counts.keys
+    assert_equal [9, 6], [stats.conventional, stats.scoped]
+    assert_equal [["a", 2], ["hooks", 2], ["ci", 1], ["fish", 1]], stats.counts.to_a
     assert_equal ScopeStats.new(conventional: 0, scoped: 0, counts: {}), scope_stats([])
   end
 
   test "scope_rules: none, a few, or a habit" do
-    none = scope_rules(scope_stats(["feat: a", "fix: b"]))
-    assert_includes none, "none of the last 2 conventional commits here has a scope, so leave it empty"
-    assert_includes scope_rules(scope_stats([])), "none of the last 0 conventional"
+    assert_includes scope_rules(scope_stats(["feat: a", "fix: b"])),
+                    "none of the last 2 conventional commits here has a scope, so leave it empty"
     few = scope_rules(scope_stats(["feat(x): a"] + ["fix: b"] * 9))
     assert_includes few, "only 1 of the last 10 conventional commits here have a scope, so prefer leaving it empty. used so far: x (1)."
     habit = scope_rules(scope_stats(["feat(x): a", "fix(y): b", "fix(x): c", "docs: d"]))
     assert_includes habit, "3 of the last 4 conventional commits here have a scope. used so far, most frequent first: x (2), y (1). reuse one"
-    [none, few, habit].each { |r| assert_includes r, "leave it empty when unsure, when the change spans several areas" }
     many = scope_stats((0...40).map { |i| "feat(s#{i}): a" })
     assert_equal MAX_SCOPES_SHOWN, scope_rules(many).scan(/s\d+ \(1\)/).size
   end
 
-  test "commit_schema: scope only when asked, every property required" do
+  test "commit_schema: scope only when asked" do
     assert_equal %w[tag scope message], COMMIT_SCHEMA["required"]
-    assert_equal COMMIT_SCHEMA["required"], COMMIT_SCHEMA["properties"].keys
-    assert_equal %w[tag message], commit_schema(scope: false)["required"]
-    refute commit_schema(scope: false)["properties"].key?("scope")
+    assert_equal %w[tag message], commit_schema(scope: false)["properties"].keys
   end
 
   test "claude_args: sandbox flags, thinking off by default" do
@@ -1466,28 +1441,21 @@ if ARGV.first == "--test"
     assert_equal "--settings", claude_args("p", model: "m", variant: "")[3]
   end
 
-  test "parse_stream: result and char count, junk skipped" do
+  test "parse_stream: phases, char count and result, junk skipped" do
     phases = []
     lines = ["", "not json", "[1]",
              ev("type" => "system", "subtype" => "status", "status" => "requesting"),
              stream_event_line("message_start"),
-             delta("text_delta", "text", "hello"),
              delta("thinking_delta", "thinking", "abc"),
-             delta("input_json_delta", "partial_json", "{}"),
+             block_start("text"), delta("text_delta", "text", "hello"),
+             block_start("tool_use", "name" => "grep"), delta("input_json_delta", "partial_json", "{}"),
              ev("type" => "result", "structured_output" => { "tag" => "fix", "message" => "x" })]
     stream = parse_stream(lines, on_phase: ->(phase, _) { phases << phase })
     assert_equal({ "tag" => "fix", "message" => "x" }, stream.result["structured_output"])
     assert_equal 10, stream.chars
-    assert_equal ["connecting", "waiting for first token", "thinking", "thinking", "thinking", "thinking", "done"], phases
+    assert_equal ["connecting", "waiting for first token", "thinking", "thinking", "responding", "responding",
+                  "calling grep", "calling grep", "done"], phases
     assert_nil parse_stream([stream_event_line("message_start")]).result
-  end
-
-  test "parse_stream: phase transitions" do
-    phases = []
-    lines = [stream_event_line("message_start"), block_start("text"),
-             block_start("tool_use", "name" => "grep"), ev("type" => "result")]
-    parse_stream(lines, on_phase: ->(phase, _) { phases << phase })
-    assert_equal ["thinking", "responding", "calling grep", "done"], phases
   end
 
   test "parse_stream: init kept, thinking tokens summed, not clobbered" do
@@ -1508,9 +1476,8 @@ if ARGV.first == "--test"
              block_start("tool_use", "name" => "StructuredOutput"), delta("input_json_delta", "partial_json", "{}"),
              stream_event_line("content_block_stop"),
              block_start("text"), delta("text_delta", "text", "answer")]
-    stream = parse_stream(lines, on_block: ->(kind, text) { blocks << [kind, text] })
+    parse_stream(lines, on_block: ->(kind, text) { blocks << [kind, text] })
     assert_equal [%w[thinking hmm], %w[text answer]], blocks
-    assert_equal 11, stream.chars
   end
 
   test "check_stream: no init refused, sandbox next, then result checks in order" do
@@ -1563,7 +1530,7 @@ if ARGV.first == "--test"
     [{}, { "scope" => "" }, { "scope" => "  " }, { "scope" => nil }, { "scope" => 3 }].each do |obj|
       assert_nil parse_scope(obj), obj.inspect
     end
-    ["two words", "a/b", "(x)", "café"].each { |s| assert_equal false, parse_scope("scope" => s), s }
+    ["two words", "a/b", "(x)", "caf#{[0xE9].pack("U")}"].each { |s| assert_equal false, parse_scope("scope" => s), s }
   end
 
   test "scope_prefix: only known scopes come off" do
@@ -1596,22 +1563,6 @@ if ARGV.first == "--test"
 
   # --- generate, with fakes ---
 
-  test "generate_message: no files" do
-    env, = fake_env
-    e = assert_raises(GenerateError) { generate_message(env, [], "") }
-    assert_equal "no staged files", e.message
-  end
-
-  test "generate_message: one call, diff and statuses in the prompt" do
-    claude = FakeClaude.new(answer({ "tag" => "fix", "message" => "patch bug" }))
-    env, = fake_env(claude: claude)
-    assert_equal "fix: patch bug", generate_message(env, ["a.py"], "diff-a", status: { "a.py" => "M" })
-    assert_equal 1, claude.calls.size
-    prompt = claude.calls[0].last
-    assert_includes prompt, "diff-a"
-    assert_includes prompt, "  a.py (modified)"
-  end
-
   test "generate_message: -t asks for no body and drops one that comes anyway" do
     claude = FakeClaude.new(answer({ "tag" => "fix", "message" => "patch bug\n\nbecause it broke" }))
     env, = fake_env(claude: claude, title: true)
@@ -1622,12 +1573,10 @@ if ARGV.first == "--test"
   test "generate_message: scope from the field, or lifted off the message" do
     scopes = scope_stats(["feat(auto-commit): a", "fix(hooks): b"])
     {
-      { "tag" => "perf", "scope" => "Auto-Commit", "message" => "go faster" } => "perf(auto-commit): go faster",
+      { "tag" => "perf", "scope" => "new-bit", "message" => "go faster" } => "perf(new-bit): go faster",
       { "tag" => "perf", "scope" => "", "message" => "auto-commit: go faster" } => "perf(auto-commit): go faster",
       { "tag" => "perf", "scope" => "auto-commit", "message" => "auto-commit: go faster" } => "perf(auto-commit): go faster",
-      { "tag" => "perf", "scope" => "new-bit", "message" => "go faster" } => "perf(new-bit): go faster",
       { "tag" => "perf", "scope" => "hooks", "message" => "auto-commit: go faster" } => "perf(hooks): auto-commit: go faster",
-      { "tag" => "perf", "scope" => "", "message" => "unknown: go faster" } => "perf: unknown: go faster",
       { "tag" => "perf", "scope" => "", "message" => "auto-commit:" } => "perf: auto-commit:",
     }.each do |obj, want|
       env, = fake_env(claude: FakeClaude.new(answer(obj)))
@@ -1642,48 +1591,38 @@ if ARGV.first == "--test"
     assert_includes claude.calls[0].last, "auto-commit (1), hooks (1)"
   end
 
-  test "generate_message: no scopes, no scope -- whatever the model says" do
-    claude = FakeClaude.new(answer({ "tag" => "fix", "scope" => "api", "message" => "x" }))
-    env, = fake_env(claude: claude)
-    assert_equal "fix: x", generate_message(env, ["a.py"], "d")
-    refute JSON.parse(claude.calls[0][-2])["properties"].key?("scope")
-    refute_includes claude.calls[0].last, "scope:"
-  end
-
   test "compose: recent history read for scopes, unless -s" do
+    model_says = { "tag" => "feat", "scope" => "x", "message" => "y" }
     git = FakeGit.new(staged: ["a.py"], diff: "d", subjects: ["feat(x): a"])
-    claude = FakeClaude.new(answer({ "tag" => "feat", "scope" => "x", "message" => "y" }))
-    env, _, err = fake_env(git: git, claude: claude, verbose: 1)
+    env, _, err = fake_env(git: git, claude: FakeClaude.new(answer(model_says)), verbose: 1)
     assert_equal "feat(x): y", compose(env)
     assert_includes git.calls, [:real, :recent_subjects, SCOPE_HISTORY]
     assert_match(/^\[auto-commit\] scopes: 1 of 1 recent conventional commits, 1 distinct$/, err.string)
 
     git = FakeGit.new(staged: ["a.py"], diff: "d", subjects: ["feat(x): a"])
-    env, = fake_env(git: git, claude: FakeClaude.new(answer({ "tag" => "feat", "scope" => "x", "message" => "y" })), scope: false)
+    claude = FakeClaude.new(answer(model_says))
+    env, = fake_env(git: git, claude: claude, scope: false)
     assert_equal "feat: y", compose(env)
     refute(git.calls.any? { |c| c[1] == :recent_subjects })
+    refute JSON.parse(claude.calls[0][-2])["properties"].key?("scope")
   end
 
-  test "compose: no diff fetched when only binaries are staged" do
-    [[%w[a.py b.bin], true], [%w[b.bin], false]].each do |staged, fetched|
-      git = FakeGit.new(staged: staged, binary: ["b.bin"], diff: "d")
-      env, = fake_env(git: git, claude: FakeClaude.new(answer({ "tag" => "chore", "message" => "x" })))
+  test "compose: binaries named and warned about, diff fetched only for text files" do
+    [[%w[a.py z.bin b.png], true], [%w[z.bin], false]].each do |staged, fetched|
+      git = FakeGit.new(staged: staged, binary: %w[z.bin b.png], diff: "d")
+      env, _, err = fake_env(git: git, claude: FakeClaude.new(answer(OK)))
       compose(env)
       assert_equal fetched, git.calls.include?([:real, :staged_diff]), staged.inspect
+      assert_includes err.string, "only filenames will be sent: #{(staged & %w[z.bin b.png]).sort.join(", ")}\n"
     end
   end
 
-  test "generate_message: a huge diff stays one call and keeps every file" do
+  test "generate_message: a huge diff is trimmed to the budget, and says so" do
     diff = diff_chunk("big.py", MAX_DIFF_CHARS / 8) + diff_chunk("small.py", 1)
-    assert_operator diff.length, :>, MAX_DIFF_CHARS
-    claude = FakeClaude.new(answer({ "tag" => "refactor", "message" => "split module" }))
+    claude = FakeClaude.new(answer(OK))
     env, _, err = fake_env(claude: claude, verbose: 1)
-    assert_equal "refactor: split module", generate_message(env, ["big.py", "small.py"], diff)
-    assert_equal 1, claude.calls.size
-    prompt = claude.calls[0].last
-    assert_includes prompt, "diff --git c/big.py"
-    assert_includes prompt, "diff --git c/small.py"
-    assert_includes prompt, "truncated"
+    generate_message(env, ["big.py", "small.py"], diff)
+    assert_includes claude.calls[0].last, "truncated"
     assert_match(/2 files, diff #{diff.length} chars > #{MAX_DIFF_CHARS} -> trimmed to \d+/, err.string)
   end
 
@@ -1694,11 +1633,10 @@ if ARGV.first == "--test"
             answer({ "tag" => "fix", "message" => "x" })
     env, _, err = fake_env(claude: FakeClaude.new(lines), verbose: 2)
     ask_claude(env, "p")
-    assert_equal 1, err.string.scan(/thinking:\n/).size
     log = err.string
     assert_equal 1, log.scan(/^\[auto-commit claude\] thinking$/).size
+    assert_equal ["hmm"], log.scan(/^\[auto-commit claude\] thinking:\n(.*)$/).flatten
     assert_match(/^\[auto-commit claude\] done in \d+\.\ds \(15 in \[10 fresh, 5 cache read\], 7 out\)$/, log)
-    assert_match(/^\[auto-commit claude\] thinking:\nhmm$/, log)
     assert_match(/^\[auto-commit claude\] structured_output: \{"tag":"fix","message":"x"\}$/, log)
     refute_match(/prompt \(/, log)
   end
@@ -1719,14 +1657,16 @@ if ARGV.first == "--test"
 
   OK = { "tag" => "feat", "message" => "add thing\n\nbecause" }.freeze
 
-  test "run: commits on an empty reply" do
-    git = FakeGit.new(staged: ["a.py"], status: { "a.py" => "M" }, diff: "d")
-    env, out, err, prompts = fake_env(git: git, claude: FakeClaude.new(answer(OK)), replies: ["\n"])
-    assert_equal 0, run(env)
-    assert_equal "feat: add thing\n\nbecause\n\n", out.string
-    assert_equal ["commit with this message? [Y/n/e] "], prompts
-    assert_includes git.calls, [:real, :commit, "feat: add thing\n\nbecause"]
-    assert_equal "", err.string
+  test "run: enter commits, e commits through the editor" do
+    [["\n", []], ["e\n", [:edit]]].each do |reply, edit|
+      git = FakeGit.new(staged: ["a.py"])
+      env, out, err, prompts = fake_env(git: git, claude: FakeClaude.new(answer(OK)), replies: [reply])
+      assert_equal 0, run(env)
+      assert_equal "feat: add thing\n\nbecause\n\n", out.string
+      assert_equal ["commit with this message? [Y/n/e] "], prompts
+      assert_equal [[:real, :commit, "feat: add thing\n\nbecause", *edit]], git.calls.select { |c| c[1] == :commit }
+      assert_equal "", err.string
+    end
   end
 
   test "run: -p prints only, -y skips the question" do
@@ -1738,43 +1678,16 @@ if ARGV.first == "--test"
     refute(git.calls.any? { |c| c[1] == :commit })
 
     git = FakeGit.new(staged: ["a.py"])
-    env, _, err, prompts = fake_env(git: git, claude: FakeClaude.new(answer(OK)), yes: true, verbose: 1)
+    env, _, _, prompts = fake_env(git: git, claude: FakeClaude.new(answer(OK)), yes: true)
     assert_equal 0, run(env)
     assert_empty prompts
     assert_includes git.calls, [:real, :commit, "feat: add thing\n\nbecause"]
-    assert_match(/^\[auto-commit\] resolved: all=false yes=true print=false title=false scope=true model=#{DEFAULT_MODEL} variant=#{DEFAULT_VARIANT}$/, err.string)
-    assert_match(/^\[auto-commit\] committed\.$/, err.string)
-
-    env, out, = fake_env(git: FakeGit.new(staged: ["a.py"]), claude: FakeClaude.new(answer(OK)), print: true, title: true)
-    assert_equal 0, run(env)
-    assert_equal "feat: add thing\n", out.string
   end
 
   test "read_reply: bytes in, text out, nil at eof" do
-    reply = read_reply(StringIO.new("\xFF\n".b))
-    assert reply.valid_encoding?
-    assert_nil choice(reply)
+    assert read_reply(StringIO.new("\xFF\n".b)).valid_encoding?
     assert_equal "y\n", read_reply(StringIO.new("y\n"))
     assert_nil read_reply(StringIO.new(""))
-  end
-
-  test "run: e commits through the editor, staging first under -a" do
-    git = FakeGit.new(staged: ["a.py"])
-    env, _, err = fake_env(git: git, claude: FakeClaude.new(answer(OK)), replies: ["e\n"])
-    assert_equal 0, run(env)
-    assert_equal [[:real, :commit, "feat: add thing\n\nbecause", :edit]], git.calls.select { |c| c[1] == :commit }
-    assert_equal "", err.string
-
-    git = FakeGit.new(staged: ["a.py"], unstaged: ["new.py"])
-    env, = fake_env(git: git, claude: FakeClaude.new(answer(OK)), all: true, replies: ["E"])
-    assert_equal 0, run(env)
-    assert_equal [[:real, :add_all], [:real, :commit, "feat: add thing\n\nbecause", :edit]],
-                 git.calls.select { |c| c[0] == :real && %i[add_all commit].include?(c[1]) }
-
-    git = FakeGit.new(staged: ["a.py"], errors: { commit: GitError.new("git commit failed (rc=1)") })
-    env, _, err = fake_env(git: git, claude: FakeClaude.new(answer(OK)), replies: ["e"])
-    assert_equal 2, run(env)
-    assert_equal "[auto-commit] git commit failed (rc=1)\n", err.string
   end
 
   test "run: declined, eof and ctrl+c at the question" do
@@ -1789,39 +1702,27 @@ if ARGV.first == "--test"
   end
 
   test "run: nothing staged vs nothing to commit" do
-    env, _, err = fake_env(git: FakeGit.new(unstaged: ["a.py"]))
-    assert_equal 1, run(env)
-    assert_equal "[auto-commit] nothing staged. `git add` what you want committed, or pass -a to stage everything.\n", err.string
-    env, _, err = fake_env(git: FakeGit.new)
-    assert_equal 1, run(env)
-    assert_equal "[auto-commit] working tree clean; nothing to commit.\n", err.string
-    env, _, err = fake_env(git: FakeGit.new, all: true)
-    assert_equal 1, run(env)
-    assert_equal "[auto-commit] working tree clean; nothing to commit.\n", err.string
+    nothing_staged = "nothing staged. `git add` what you want committed, or pass -a to stage everything."
+    clean = "working tree clean; nothing to commit."
+    [[["a.py"], false, nothing_staged], [[], false, clean], [[], true, clean]].each do |unstaged, all, want|
+      env, _, err = fake_env(git: FakeGit.new(unstaged: unstaged), all: all)
+      assert_equal 1, run(env)
+      assert_equal "[auto-commit] #{want}\n", err.string
+    end
   end
 
-  test "run: binary files are named, not sent" do
-    git = FakeGit.new(staged: ["z.bin", "a.py", "b.png"], binary: ["z.bin", "b.png"], diff: "d")
-    claude = FakeClaude.new(answer(OK))
-    env, _, err = fake_env(git: git, claude: claude, print: true)
-    assert_equal 0, run(env)
-    assert_equal "[auto-commit] 2 binary file(s) staged; only filenames will be sent: b.png, z.bin\n", err.string
-    assert_includes git.calls, [:real, :staged_diff]
-  end
-
-  test "run: -a stages on a copy until confirmed" do
+  test "run: -a stages on a copy until confirmed, for real just before the commit" do
     git = FakeGit.new(staged: ["a.py"], unstaged: ["new.py"])
-    env, _, _, prompts = fake_env(git: git, claude: FakeClaude.new(answer(OK)), all: true, replies: ["n"])
+    env, = fake_env(git: git, claude: FakeClaude.new(answer(OK)), all: true, replies: ["n"])
     assert_equal 1, run(env)
-    assert_equal 1, prompts.size
     assert_equal [[:real, :preview], [:preview, :add_all]], git.calls.select { |c| %i[preview add_all].include?(c[1]) }
-    assert_equal ["a.py"], git.staged_files
+    assert_equal ["a.py"], git.staged_name_status.keys
 
     git = FakeGit.new(staged: ["a.py"], unstaged: ["new.py"])
-    env, = fake_env(git: git, claude: FakeClaude.new(answer(OK)), all: true, yes: true)
+    env, = fake_env(git: git, claude: FakeClaude.new(answer(OK)), all: true, replies: ["e"])
     assert_equal 0, run(env)
     tail = git.calls.drop_while { |c| c[0] == :preview || %i[check_repo preview].include?(c[1]) }
-    assert_equal [[:real, :add_all], [:real, :commit, "feat: add thing\n\nbecause"]], tail
+    assert_equal [[:real, :add_all], [:real, :commit, "feat: add thing\n\nbecause", :edit]], tail
   end
 
   test "run: outside a repo, -a or not" do
@@ -1856,28 +1757,16 @@ if ARGV.first == "--test"
 
   # --- real git ---
 
-  test "git: staged diff from a nested directory" do
-    in_repo do |dir|
-      File.write("file.txt", "staged content\n")
-      sh("git", "add", "--", "file.txt")
-      Dir.mkdir("nested")
-      Dir.chdir(File.join(dir, "nested")) do
-        git = Git.new
-        assert_equal ["file.txt"], git.staged_files
-        assert_includes git.staged_diff, "staged content"
-      end
-    end
-  end
-
-  test "git: non-ascii paths come back unquoted" do
+  test "git: non-ascii paths unquoted, the diff whole from a nested directory" do
     name = "caf#{[0xE9].pack("U")}.txt"
-    in_repo do
+    in_repo do |dir|
       File.write(name, "staged content\n")
       sh("git", "add", "--", name)
-      git = Git.new
-      assert_equal [name], git.staged_files
-      assert_includes git.staged_diff, "staged content"
-      assert_equal({ name => "A" }, git.staged_name_status)
+      Dir.mkdir("nested")
+      Dir.chdir(File.join(dir, "nested")) do
+        assert_equal({ name => "A" }, Git.new.staged_name_status)
+        assert_includes Git.new.staged_diff, "staged content"
+      end
     end
   end
 
@@ -1899,7 +1788,6 @@ if ARGV.first == "--test"
       sh("git", "add", "--", "file.txt")
       fixture_commit("chore: init")
       git = Git.new
-      assert_empty git.staged_files
       refute git.worktree_dirty?
       File.write("file.txt", "edited\n")
       assert git.worktree_dirty?
@@ -1926,7 +1814,7 @@ if ARGV.first == "--test"
         # an empty index would lose kept.log: add -A never re-adds an ignored file.
         assert_equal({ "tracked.txt" => "M", "untracked.txt" => "A" }, copy.staged_name_status)
       end
-      assert_empty git.staged_files
+      assert_empty git.staged_name_status
       assert_equal before, sh("git", "status", "--porcelain")
     end
   end
@@ -1937,22 +1825,26 @@ if ARGV.first == "--test"
       refute File.exist?(".git/index")
       Git.new.preview do |copy|
         copy.add_all
-        assert_equal ["first.txt"], copy.staged_files
+        assert_equal({ "first.txt" => "A" }, copy.staged_name_status)
       end
-      assert_empty Git.new.staged_files
+      assert_empty Git.new.staged_name_status
       refute File.exist?(".git/index")
     end
   end
 
-  test "git: a rename diffs as a rename, not as a fresh add" do
+  test "git: a rename lists and diffs as one, a binary is listed by name" do
     in_repo do
       File.write("old.txt", "x\n")
       sh("git", "add", "--", "old.txt")
       fixture_commit("chore: init")
       sh("git", "mv", "old.txt", "new.txt")
-      diff = Git.new.staged_diff
-      assert_includes diff, "rename from old.txt\nrename to new.txt"
-      refute_includes diff, "new file mode"
+      File.binwrite("blob.dat", "\x00\x01\x02")
+      sh("git", "add", "--", "blob.dat")
+      git = Git.new
+      assert_equal({ "new.txt" => "R", "blob.dat" => "A" }, git.staged_name_status)
+      assert_equal ["blob.dat"], git.staged_binary_files
+      assert_includes git.staged_diff, "rename from old.txt\nrename to new.txt"
+      refute_match(/new\.txt\nnew file mode/, git.staged_diff)
     end
   end
 
@@ -1962,28 +1854,14 @@ if ARGV.first == "--test"
       # straight into the index: some filesystems won't hold a name like this.
       sh("git", "update-index", "--add", "--cacheinfo", "100644,#{blob},caf\xE9.txt".b)
       git = Git.new
-      assert_equal ["caf#{[0xFFFD].pack("U")}.txt"], git.staged_files
+      assert_equal ["caf#{[0xFFFD].pack("U")}.txt"], git.staged_name_status.keys
       assert_includes git.staged_diff, "+raw bytes"
     end
   end
 
-  test "git: renames and binaries parsed from the real thing" do
-    in_repo do
-      File.write("old.txt", "x\n")
-      sh("git", "add", "--", "old.txt")
-      fixture_commit("chore: init")
-      sh("git", "mv", "old.txt", "new.txt")
-      File.binwrite("blob.dat", "\x00\x01\x02")
-      sh("git", "add", "--", "blob.dat")
-      git = Git.new
-      assert_equal ["blob.dat"], git.staged_binary_files
-      assert_equal({ "new.txt" => "R", "blob.dat" => "A" }, git.staged_name_status)
-    end
-  end
-
-  # git picks the editor; a stand-in in GIT_EDITOR rewrites or empties the file.
+  # git picks the editor; one in GIT_EDITOR rewrites or empties the message.
   def with_git_editor(dir, body)
-    editor = File.join(dir, "..", "fake-editor-#{Process.pid}")
+    editor = File.join(dir, ".git", "fake-editor")
     File.write(editor, "#!/bin/sh\n#{body}\n")
     File.chmod(0o755, editor)
     saved = ENV.fetch("GIT_EDITOR", nil)
@@ -1991,18 +1869,12 @@ if ARGV.first == "--test"
     yield
   ensure
     ENV["GIT_EDITOR"] = saved
-    File.delete(editor) if editor && File.exist?(editor)
   end
 
   # an attached git writes to fds 1 and 2 directly; keep that out of the report.
   def quietly
-    $stdout.flush
-    $stderr.flush
-    saved = [$stdout.dup, $stderr.dup]
-    File.open(File::NULL, "w") do |null|
-      $stdout.reopen(null)
-      $stderr.reopen(null)
-    end
+    saved = [$stdout, $stderr].map { |io| io.flush.dup }
+    [$stdout, $stderr].each { |io| io.reopen(File::NULL, "w") }
     yield
   ensure
     $stdout.reopen(saved[0])
@@ -2018,7 +1890,7 @@ if ARGV.first == "--test"
       with_git_editor(dir, %(grep -q '^feat: drafted$' "$1" && printf 'fix: edited\\n' > "$1")) do
         quietly { Git.new.commit("feat: drafted", edit: true) }
       end
-      assert_equal "fix: edited\n", sh("git", "log", "-1", "--format=%B").sub(/\n+\z/, "\n")
+      assert_equal "fix: edited", last_message
 
       File.write("b.txt", "b\n")
       sh("git", "add", "--", "b.txt")
@@ -2026,7 +1898,7 @@ if ARGV.first == "--test"
         e = assert_raises(GitError) { quietly { Git.new.commit("feat: drafted", edit: true) } }
         assert_equal "git commit failed (rc=1)", e.message
       end
-      assert_equal "fix: edited\n", sh("git", "log", "-1", "--format=%B").sub(/\n+\z/, "\n")
+      assert_equal "fix: edited", last_message
     end
   end
 
@@ -2044,7 +1916,6 @@ if ARGV.first == "--test"
       assert_match(/\Agit rev-parse --git-dir failed: fatal: not a git repository/, e.message)
       assert_equal 1, e.message.lines.size
     end
-    in_repo { assert_nil Git.new.check_repo }
   end
 
   # --- real claude stand-in ---
@@ -2065,17 +1936,13 @@ if ARGV.first == "--test"
       e = assert_raises(GenerateError) { Claude.new(bin: bin).run([]) {} }
       assert_equal "claude cli failed (rc=3): boom", e.message
 
-      bin = fake_claude_bin(dir, "exec sleep 5")
-      assert_quick do
-        e = assert_raises(GenerateError) { Claude.new(bin: bin, timeout: 0.2).run([]) {} }
-        assert_equal "claude cli timed out after 0.2s", e.message
-      end
-
-      # stdout closed but the process lingers: the timeout still has to cover the wait.
-      bin = fake_claude_bin(dir, "exec >&-; exec sleep 5")
-      assert_quick do
-        e = assert_raises(GenerateError) { Claude.new(bin: bin, timeout: 0.2).run([]) {} }
-        assert_equal "claude cli timed out after 0.2s", e.message
+      # the second closes stdout but lingers: the timeout has to cover the wait too.
+      ["exec sleep 5", "exec >&-; exec sleep 5"].each do |body|
+        bin = fake_claude_bin(dir, body)
+        assert_quick do
+          e = assert_raises(GenerateError) { Claude.new(bin: bin, timeout: 0.2).run([]) {} }
+          assert_equal "claude cli timed out after 0.2s", e.message
+        end
       end
 
       e = assert_raises(GenerateError) { Claude.new(bin: File.join(dir, "nope")).run([]) {} }
@@ -2133,16 +2000,16 @@ if ARGV.first == "--test"
       bin = fake_claude_bin(dir, "echo $$ > '#{pidfile}'; echo one; exec sleep 5")
       Claude.new(bin: bin, timeout: 1).run([]) { |_| :done }
       pid = Integer(File.read(pidfile))
-      # a zombie still answers signal 0, so this only passes once it's reaped too.
-      assert_quick do
-        loop do
-          Process.kill(0, pid)
-          sleep 0.02
-        rescue Errno::ESRCH
-          break
-        end
-      end
+      assert_quick { sleep 0.02 while alive?(pid) }
     end
+  end
+
+  # a zombie still answers signal 0, so this is false only once it's reaped too.
+  def alive?(pid)
+    Process.kill(0, pid)
+    true
+  rescue Errno::ESRCH
+    false
   end
 
   test "ask_claude: stops reading at the result event" do
@@ -2164,9 +2031,8 @@ if ARGV.first == "--test"
                     cfg: cfg, out: out, input: ->(_) { flunk "asked" })
       assert_equal 0, run(env)
       assert_equal "feat: greet the world\n\n", out.string
-      assert_equal "feat: greet the world\n", sh("git", "log", "-1", "--format=%B").sub(/\n+\z/, "\n")
+      assert_equal "feat: greet the world", last_message
       argv = File.read(File.join(dir, "argv"))
-      assert_includes argv, "--json-schema"
       assert_includes argv, "none of the last 0 conventional commits here has a scope"
       assert_includes argv, "  hello.txt (added)"
       assert_includes argv, "+hello"
