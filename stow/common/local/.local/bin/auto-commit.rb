@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 # auto-commit -- write a conventional-commit message for the staged changes
-# with a fast claude model, show it, and commit on y.
+# with a fast claude model, show it, and commit on y (or edit first on e).
 #
 # sends the staged diff (trimmed to a fair share per file when it's big) to
 # `claude --print`, sandboxed down to a pure json producer, and gets back a tag
@@ -52,8 +52,10 @@ def option_parser(cfg)
       usage: auto-commit.rb [options]
 
       write a conventional-commit message for the staged changes with a fast
-      claude model, show it, and commit on y. -a previews `git add -A` against
-      a copy of the index, so nothing is staged until you confirm.
+      claude model, show it, and commit on y, or on e open it in git's editor
+      first (empty it there to abort). -a previews `git add -A` against a copy
+      of the index, so nothing is staged until you answer y or e -- and an
+      edit aborted in the editor leaves the files staged.
 
       options:
     USAGE
@@ -230,8 +232,10 @@ class Git
   end
 
   # -m, not -F: the hooks see exactly what a hand-typed `git commit -m` would.
-  def commit(message)
-    run("commit", "-m", message)
+  # with edit, git opens its own editor on the message (GIT_EDITOR,
+  # core.editor, VISUAL, EDITOR, then vi), which needs the terminal.
+  def commit(message, edit: false)
+    edit ? run_attached("commit", "-e", "-m", message) : run("commit", "-m", message)
   end
 
   # yields a Git that reads and writes a throwaway copy of the index, so
@@ -267,6 +271,17 @@ class Git
     raise GitError, "git not found on PATH"
   rescue ArgumentError => e
     # an argv item can't carry a NUL; spawn refuses before git ever runs.
+    raise GitError, "git #{args.first} failed: #{e.message}"
+  end
+
+  # as #run, but on the user's terminal: git's output and errors go straight
+  # there, so only the exit code comes back.
+  def run_attached(*args)
+    opts = @cwd ? { chdir: @cwd } : {}
+    ok = system(@index ? { "GIT_INDEX_FILE" => @index } : {}, "git", "-c", "core.quotePath=false", *args, **opts)
+    raise GitError, "git not found on PATH" if ok.nil?
+    raise GitError, "git #{args.first} failed (rc=#{$?.exitstatus || -$?.termsig})" unless ok
+  rescue ArgumentError => e
     raise GitError, "git #{args.first} failed: #{e.message}"
   end
 end
@@ -814,8 +829,12 @@ def read_reply(io)
   line && utf8(line)
 end
 
-def accepts?(reply)
-  ["", "y", "yes"].include?(reply.strip.downcase)
+# :commit, :edit, or nil for anything that isn't a yes.
+def choice(reply)
+  case reply.strip.downcase
+  when "", "y", "yes" then :commit
+  when "e", "edit" then :edit
+  end
 end
 
 def usage_summary(final, elapsed)
@@ -987,17 +1006,20 @@ def run(env)
   return 0 if cfg[:print]
 
   env.out.puts
+  answer = :commit
   unless cfg[:yes]
-    reply = env.input.call("#{log.paint("34", "commit with this message? [Y/n]")} ")
+    reply = env.input.call("#{log.paint("34", "commit with this message? [Y/n/e]")} ")
     return aborted(env) if reply.nil?
-    unless accepts?(reply)
+
+    answer = choice(reply)
+    unless answer
       log.warn "aborted."
       return 1
     end
   end
 
   env.git.add_all if cfg[:all]
-  env.git.commit(message)
+  env.git.commit(message, edit: answer == :edit)
   log.good "committed."
   0
 rescue GitError => e
@@ -1114,8 +1136,8 @@ if ARGV.first == "--test"
       @unstaged = []
     end
 
-    def commit(message)
-      call(:commit, message)
+    def commit(message, edit: false)
+      call(:commit, message, *(edit ? [:edit] : []))
     end
 
     def preview
@@ -1551,13 +1573,14 @@ if ARGV.first == "--test"
     assert_equal [nil, "retry on 5xx: backoff"], scope_prefix("retry on 5xx: backoff", ["5xx"])
   end
 
-  test "format_message and accepts?" do
+  test "format_message and choice" do
     assert_equal "fix: patch bug", format_message("fix", "patch bug")
     assert_equal "fix: patch bug", format_message("fix", "patch bug\n  \n")
     assert_equal "fix: patch bug\n\nbecause", format_message("fix", "patch bug\n\nbecause")
     assert_equal "fix(api): patch bug\n\nbecause", format_message("fix", "patch bug\n\nbecause", scope: "api")
-    ["", "y", "Y", " yes\n"].each { |r| assert accepts?(r), r.inspect }
-    ["n", "no", "yy", "q"].each { |r| refute accepts?(r), r.inspect }
+    ["", "y", "Y", " yes\n"].each { |r| assert_equal :commit, choice(r), r.inspect }
+    ["e", "E\n", " edit "].each { |r| assert_equal :edit, choice(r), r.inspect }
+    ["n", "no", "yy", "q", "ed"].each { |r| assert_nil choice(r), r.inspect }
   end
 
   test "usage_summary and run_details" do
@@ -1701,7 +1724,7 @@ if ARGV.first == "--test"
     env, out, err, prompts = fake_env(git: git, claude: FakeClaude.new(answer(OK)), replies: ["\n"])
     assert_equal 0, run(env)
     assert_equal "feat: add thing\n\nbecause\n\n", out.string
-    assert_equal ["commit with this message? [Y/n] "], prompts
+    assert_equal ["commit with this message? [Y/n/e] "], prompts
     assert_includes git.calls, [:real, :commit, "feat: add thing\n\nbecause"]
     assert_equal "", err.string
   end
@@ -1730,9 +1753,28 @@ if ARGV.first == "--test"
   test "read_reply: bytes in, text out, nil at eof" do
     reply = read_reply(StringIO.new("\xFF\n".b))
     assert reply.valid_encoding?
-    refute accepts?(reply)
+    assert_nil choice(reply)
     assert_equal "y\n", read_reply(StringIO.new("y\n"))
     assert_nil read_reply(StringIO.new(""))
+  end
+
+  test "run: e commits through the editor, staging first under -a" do
+    git = FakeGit.new(staged: ["a.py"])
+    env, _, err = fake_env(git: git, claude: FakeClaude.new(answer(OK)), replies: ["e\n"])
+    assert_equal 0, run(env)
+    assert_equal [[:real, :commit, "feat: add thing\n\nbecause", :edit]], git.calls.select { |c| c[1] == :commit }
+    assert_equal "", err.string
+
+    git = FakeGit.new(staged: ["a.py"], unstaged: ["new.py"])
+    env, = fake_env(git: git, claude: FakeClaude.new(answer(OK)), all: true, replies: ["E"])
+    assert_equal 0, run(env)
+    assert_equal [[:real, :add_all], [:real, :commit, "feat: add thing\n\nbecause", :edit]],
+                 git.calls.select { |c| c[0] == :real && %i[add_all commit].include?(c[1]) }
+
+    git = FakeGit.new(staged: ["a.py"], errors: { commit: GitError.new("git commit failed (rc=1)") })
+    env, _, err = fake_env(git: git, claude: FakeClaude.new(answer(OK)), replies: ["e"])
+    assert_equal 2, run(env)
+    assert_equal "[auto-commit] git commit failed (rc=1)\n", err.string
   end
 
   test "run: declined, eof and ctrl+c at the question" do
@@ -1936,6 +1978,55 @@ if ARGV.first == "--test"
       git = Git.new
       assert_equal ["blob.dat"], git.staged_binary_files
       assert_equal({ "new.txt" => "R", "blob.dat" => "A" }, git.staged_name_status)
+    end
+  end
+
+  # git picks the editor; a stand-in in GIT_EDITOR rewrites or empties the file.
+  def with_git_editor(dir, body)
+    editor = File.join(dir, "..", "fake-editor-#{Process.pid}")
+    File.write(editor, "#!/bin/sh\n#{body}\n")
+    File.chmod(0o755, editor)
+    saved = ENV.fetch("GIT_EDITOR", nil)
+    ENV["GIT_EDITOR"] = editor
+    yield
+  ensure
+    ENV["GIT_EDITOR"] = saved
+    File.delete(editor) if editor && File.exist?(editor)
+  end
+
+  # an attached git writes to fds 1 and 2 directly; keep that out of the report.
+  def quietly
+    $stdout.flush
+    $stderr.flush
+    saved = [$stdout.dup, $stderr.dup]
+    File.open(File::NULL, "w") do |null|
+      $stdout.reopen(null)
+      $stderr.reopen(null)
+    end
+    yield
+  ensure
+    $stdout.reopen(saved[0])
+    $stderr.reopen(saved[1])
+  end
+
+  # an emptied message fails either in the commit-msg hook (agent runs) or at
+  # git's own empty-message check, both rc=1.
+  test "git: commit through the editor, and an emptied message aborts" do
+    in_repo do |dir|
+      File.write("a.txt", "a\n")
+      sh("git", "add", "--", "a.txt")
+      with_git_editor(dir, %(grep -q '^feat: drafted$' "$1" && printf 'fix: edited\\n' > "$1")) do
+        quietly { Git.new.commit("feat: drafted", edit: true) }
+      end
+      assert_equal "fix: edited\n", sh("git", "log", "-1", "--format=%B").sub(/\n+\z/, "\n")
+
+      File.write("b.txt", "b\n")
+      sh("git", "add", "--", "b.txt")
+      with_git_editor(dir, %(: > "$1")) do
+        e = assert_raises(GitError) { quietly { Git.new.commit("feat: drafted", edit: true) } }
+        assert_equal "git commit failed (rc=1)", e.message
+      end
+      assert_equal "fix: edited\n", sh("git", "log", "-1", "--format=%B").sub(/\n+\z/, "\n")
     end
   end
 
