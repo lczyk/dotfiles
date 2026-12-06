@@ -43,7 +43,7 @@ CLAUDE_TIMEOUT = 120
 class UsageError < StandardError; end
 
 def default_cfg
-  { model: DEFAULT_MODEL, variant: DEFAULT_VARIANT, print: false, yes: false, all: false, verbose: 0 }
+  { model: DEFAULT_MODEL, variant: DEFAULT_VARIANT, print: false, yes: false, all: false, title: false, scope: true, verbose: 0 }
 end
 
 def option_parser(cfg)
@@ -61,6 +61,8 @@ def option_parser(cfg)
     o.on("-p", "--print", "print the message instead of committing") { cfg[:print] = true }
     o.on("-y", "--yes", "commit without the y/n confirmation") { cfg[:yes] = true }
     o.on("-a", "--all", "stage everything (git add -A) before generating") { cfg[:all] = true }
+    o.on("-t", "--title", "subject line only, no body") { cfg[:title] = true }
+    o.on("-s", "--no-scope", "no (scope) after the tag, and no look at past commits for one") { cfg[:scope] = false }
     o.on("-v", "--verbose", "repeatable, all to stderr. -v: progress, -vv: + model output, -vvv: + what we sent") { cfg[:verbose] += 1 }
     o.on("--model MODEL", "model id (default #{cfg[:model]})") { |v| cfg[:model] = v }
     o.on("--variant VARIANT", "passed to claude as --effort (default #{cfg[:variant]}); none pins thinking off instead") { |v| cfg[:variant] = v }
@@ -213,6 +215,14 @@ class Git
   # `git status` counts staged entries too.
   def worktree_dirty?
     !run("status", "--porcelain", "-z").empty?
+  end
+
+  # newest first. an unborn branch has no log to read, which just means no
+  # history to go by.
+  def recent_subjects(limit)
+    run("log", "-n", limit.to_s, "--no-merges", "--no-show-signature", "--format=%s").lines.map(&:chomp)
+  rescue GitError
+    []
   end
 
   def add_all
@@ -408,15 +418,25 @@ VALID_TAGS = TAG_GLOSS.keys.freeze
 # prefixed again -> `chore: chore: ...`. matches any run of such prefixes.
 TAG_PREFIX = /\A(?:(?:#{VALID_TAGS.join("|")})(?:\([^)]*\))?[!?]?:[ \t]*)+/i.freeze
 
-COMMIT_SCHEMA = {
-  "type" => "object",
-  "properties" => {
-    "tag" => { "type" => "string", "enum" => VALID_TAGS },
-    "message" => { "type" => "string" },
-  },
-  "required" => %w[tag message],
-  "additionalProperties" => false,
-}.freeze
+# the commit-msg hook's scope syntax.
+SCOPE_RE = /\A[a-z0-9._-]+\z/.freeze
+
+# how far back the scope list looks, and how much of it the prompt shows.
+SCOPE_HISTORY = 200
+MAX_SCOPES_SHOWN = 30
+
+# a repo where fewer of its conventional commits carry a scope than this has
+# no real habit of them, and the model is steered away from adding one.
+SCOPE_HABIT = 0.25
+
+def commit_schema(scope: true)
+  props = { "tag" => { "type" => "string", "enum" => VALID_TAGS } }
+  props["scope"] = { "type" => "string" } if scope
+  props["message"] = { "type" => "string" }
+  { "type" => "object", "properties" => props, "required" => props.keys, "additionalProperties" => false }
+end
+
+COMMIT_SCHEMA = commit_schema.freeze
 
 # general conventional-commit rules -- sensible for anyone.
 RULES_COMMON = "tag: exactly one of --\n" +
@@ -438,6 +458,12 @@ RULES_COMMON = "tag: exactly one of --\n" +
 RULES_STYLE = "write lowercase and casual, in british english."
 
 RULES = "#{RULES_COMMON} #{RULES_STYLE}"
+
+# -t: goes after RULES in the prompt and overrides what they say about bodies.
+RULES_TITLE = "this time write no body, whatever the rules above say: the message is the subject alone."
+
+# -s: without a scope field the model tends to write one into the subject.
+RULES_NO_SCOPE = "don't start the subject with a component or area name and a colon."
 
 SYSTEM_PROMPT = "you are a json producer. respond only with json matching the provided schema."
 
@@ -563,10 +589,48 @@ def fmt_file(path, binary, status)
   tags.empty? ? "  #{path}" : "  #{path} (#{tags.join(", ")})"
 end
 
-def render_prompt(files, diff, binary: [], status: {})
+ScopeStats = Struct.new(:conventional, :scoped, :counts, keyword_init: true)
+
+# how the repo has used scopes so far: of the conventional subjects, how many
+# carry one, and how often each was used, most used first. any word counts as
+# a tag here, so a repo with a different tag set still reads right.
+def scope_stats(subjects)
+  conventional = 0
+  counts = Hash.new(0)
+  subjects.each do |subject|
+    m = subject.match(/\A[a-z]+(?:\(([^()]*)\))?[!?]?: /) or next
+    conventional += 1
+    counts[m[1]] += 1 if m[1]&.match?(SCOPE_RE)
+  end
+  ScopeStats.new(conventional: conventional, scoped: counts.values.sum,
+                 counts: counts.sort_by { |scope, n| [-n, scope] }.to_h)
+end
+
+def scope_rules(stats)
+  used = stats.counts.first(MAX_SCOPES_SHOWN).map { |scope, n| "#{scope} (#{n})" }.join(", ")
+  habit =
+    if stats.scoped.zero?
+      "none of the last #{stats.conventional} conventional commits here has a scope, so leave it empty " \
+        "unless one is plainly right."
+    elsif stats.scoped < stats.conventional * SCOPE_HABIT
+      "only #{stats.scoped} of the last #{stats.conventional} conventional commits here have a scope, " \
+        "so prefer leaving it empty. used so far: #{used}."
+    else
+      "#{stats.scoped} of the last #{stats.conventional} conventional commits here have a scope. " \
+        "used so far, most frequent first: #{used}. reuse one of these when it fits; a new one is fine " \
+        "when none does."
+    end
+  "scope: optional. the commit reads `<tag>(<scope>): <subject>`, or `<tag>: <subject>` when scope is " \
+    "an empty string. it names the part of the project the change is in: lowercase, one short name, " \
+    "only a-z 0-9 . _ -. leave it empty when unsure, when the change spans several areas, or when no " \
+    "name is clearly right. never repeat it in the message. #{habit}"
+end
+
+# `scopes` is the repo's ScopeStats, or nil to leave scopes out altogether.
+def render_prompt(files, diff, binary: [], status: {}, title: false, scopes: nil)
   note = files.any? { |f| binary.include?(f) } ? "\nnote: binary files above have no diff content; only filenames were sent.\n" : ""
   "write a commit message for the staged diff below.\n" \
-    "#{RULES}\n\n" \
+    "#{RULES}\n#{title ? "#{RULES_TITLE}\n" : ""}#{scopes ? scope_rules(scopes) : RULES_NO_SCOPE}\n\n" \
     "files:\n" \
     "#{files.map { |f| fmt_file(f, binary, status) }.join("\n")}\n" \
     "#{note}\n" \
@@ -578,7 +642,7 @@ end
 # bypassPermissions is safe *because* --tools "" leaves nothing to escalate
 # into -- it's only here to stop interactive permission prompts hanging a
 # non-interactive run. re-enabling tools means dropping it.
-def claude_args(prompt, model:, variant:)
+def claude_args(prompt, model:, variant:, schema: COMMIT_SCHEMA)
   # the cli spells this --effort; asking for one and pinning thinking off
   # contradict each other, so thinking is only pinned off without a variant.
   thinking = variant.empty? || variant == "none" ? ["--settings", '{"alwaysThinkingEnabled": false}'] : ["--effort", variant]
@@ -591,7 +655,7 @@ def claude_args(prompt, model:, variant:)
    "--no-session-persistence",
    "--permission-mode", "bypassPermissions",
    "--output-format", "stream-json", "--include-partial-messages", "--verbose",
-   "--json-schema", JSON.generate(COMMIT_SCHEMA),
+   "--json-schema", JSON.generate(schema),
    prompt]
 end
 
@@ -715,10 +779,33 @@ def parse_commit(obj)
   [tag, message]
 end
 
-# stitch the tag onto the first line of the body.
-def format_message(tag, body)
+# the model's scope, lowercased, or nil for none. one the hook would bounce
+# comes back as false, so the caller can say it was dropped.
+def parse_scope(obj)
+  scope = obj["scope"]
+  return nil unless scope.is_a?(String)
+
+  scope = scope.strip.downcase
+  return nil if scope.empty?
+
+  scope.match?(SCOPE_RE) ? scope : false
+end
+
+# the model sometimes writes the scope into the message as `<scope>: ...`
+# instead of, or as well as, the field. a known scope there is lifted off and
+# returned as [scope, rest]; anything else comes back as [nil, message].
+def scope_prefix(message, known)
+  m = message.match(/\A([a-z0-9._-]+):[ \t]*/i)
+  return [nil, message] unless m && known.include?(m[1].downcase)
+
+  [m[1].downcase, m.post_match]
+end
+
+# stitch the tag, and the scope if any, onto the first line of the body.
+def format_message(tag, body, scope: nil)
+  head = scope ? "#{tag}(#{scope})" : tag
   first, rest = body.split("\n", 2)
-  rest.to_s.strip.empty? ? "#{tag}: #{first}" : "#{tag}: #{first}\n#{rest}"
+  rest.to_s.strip.empty? ? "#{head}: #{first}" : "#{head}: #{first}\n#{rest}"
 end
 
 # the y/n answer as text, nil at eof.
@@ -760,7 +847,7 @@ def monotonic
 end
 
 # one sandboxed model call. returns the structured output, unvalidated.
-def ask_claude(env, prompt)
+def ask_claude(env, prompt, schema: COMMIT_SCHEMA)
   cfg = env.cfg
   log = env.log.with_label("claude")
   log.debug "running: claude --model #{cfg[:model]} --effort #{cfg[:variant]} ..."
@@ -785,7 +872,7 @@ def ask_claude(env, prompt)
 
   log.redraw("connecting (0s)") if log.live?
   begin
-    stderr = env.claude.run(claude_args(prompt, model: cfg[:model], variant: cfg[:variant])) do |line|
+    stderr = env.claude.run(claude_args(prompt, model: cfg[:model], variant: cfg[:variant], schema: schema)) do |line|
       on_phase.call(stream.phase, stream.chars) if stream_line(stream, line, on_block: on_block)
       :done if stream.result
     end
@@ -810,8 +897,9 @@ def ask_claude(env, prompt)
   structured
 end
 
-# returns [tag, message] for the staged `files` and their combined `full` diff.
-def generate_message(env, files, full, binary: [], status: {})
+# returns the commit message for the staged `files` and their combined `full`
+# diff. `scopes` as for render_prompt.
+def generate_message(env, files, full, binary: [], status: {}, scopes: nil)
   raise GenerateError, "no staged files" if files.empty?
 
   diff = fit(full, files, MAX_DIFF_CHARS, log: env.log)
@@ -821,7 +909,26 @@ def generate_message(env, files, full, binary: [], status: {})
     env.log.info "#{files.size} files, diff #{full.length} chars, sent whole"
   end
 
-  parse_commit(ask_claude(env, render_prompt(files, diff, binary: binary, status: status)))
+  title = env.cfg[:title]
+  prompt = render_prompt(files, diff, binary: binary, status: status, title: title, scopes: scopes)
+  obj = ask_claude(env, prompt, schema: commit_schema(scope: !scopes.nil?))
+  tag, message = parse_commit(obj)
+  scope = nil
+  if scopes
+    scope = parse_scope(obj)
+    if scope == false
+      env.log.warn "dropped scope #{JSON.generate(obj["scope"])} from model: only a-z 0-9 . _ - allowed"
+      scope = nil
+    end
+    prefix, rest = scope_prefix(message, [scope, *scopes.counts.keys].compact)
+    unless prefix.nil? || rest.strip.empty? || (scope && scope != prefix)
+      scope = prefix
+      message = rest
+    end
+  end
+  # the model can still tack a body on; -t has to hold either way.
+  message = message.lines.first.strip if title
+  format_message(tag, message, scope: scope)
 end
 
 # --- commit flow ------------------------------------------------------------
@@ -849,7 +956,13 @@ def compose(env, git = env.git)
   # binary files go by name alone (git's diff carries no content for them),
   # so with nothing else staged the diff isn't fetched.
   full = (files - binary).empty? ? "" : git.staged_diff
-  format_message(*generate_message(env, files, full, binary: binary, status: status))
+  scopes = nil
+  if env.cfg[:scope]
+    scopes = scope_stats(git.recent_subjects(SCOPE_HISTORY))
+    env.log.info "scopes: #{scopes.scoped} of #{scopes.conventional} recent conventional commits, " \
+                 "#{scopes.counts.size} distinct"
+  end
+  generate_message(env, files, full, binary: binary, status: status, scopes: scopes)
 end
 
 # ctrl+c, or eof at the question: finish the line and say so.
@@ -863,7 +976,7 @@ end
 def run(env)
   cfg = env.cfg
   log = env.log
-  log.info "resolved: all=#{cfg[:all]} yes=#{cfg[:yes]} print=#{cfg[:print]} model=#{cfg[:model]} variant=#{cfg[:variant]}"
+  log.info "resolved: all=#{cfg[:all]} yes=#{cfg[:yes]} print=#{cfg[:print]} title=#{cfg[:title]} scope=#{cfg[:scope]} model=#{cfg[:model]} variant=#{cfg[:variant]}"
 
   env.git.check_repo
   # -a is previewed against a copy of the index; the real staging only happens
@@ -948,12 +1061,13 @@ if ARGV.first == "--test"
   class FakeGit
     attr_reader :calls
 
-    def initialize(staged: [], unstaged: [], binary: [], status: {}, diff: "", errors: {}, calls: [], tag: :real)
+    def initialize(staged: [], unstaged: [], binary: [], status: {}, diff: "", subjects: [], errors: {}, calls: [], tag: :real)
       @staged = staged.dup
       @unstaged = unstaged.dup
       @binary = binary
       @status = status
       @diff = diff
+      @subjects = subjects
       @errors = errors
       @calls = calls
       @tag = tag
@@ -989,6 +1103,11 @@ if ARGV.first == "--test"
       !@unstaged.empty?
     end
 
+    def recent_subjects(limit)
+      call(:recent_subjects, limit)
+      @subjects.first(limit)
+    end
+
     def add_all
       call(:add_all)
       @staged |= @unstaged
@@ -1002,7 +1121,7 @@ if ARGV.first == "--test"
     def preview
       call(:preview)
       yield FakeGit.new(staged: @staged, unstaged: @unstaged, binary: @binary, status: @status,
-                        diff: @diff, errors: @errors, calls: @calls, tag: :preview)
+                        diff: @diff, subjects: @subjects, errors: @errors, calls: @calls, tag: :preview)
     end
 
     private
@@ -1144,6 +1263,9 @@ if ARGV.first == "--test"
     cfg = parse_args(%w[-a -vvv --model m --variant high -y])
     assert_equal [true, 3, "m", "high", true], cfg.values_at(:all, :verbose, :model, :variant, :yes)
     assert_equal true, parse_args(%w[-ap])[:print]
+    assert_equal [true, true], [parse_args(%w[-t])[:title], parse_args(%w[--title])[:title]]
+    assert_equal [false, false], [parse_args(%w[-s])[:scope], parse_args(%w[--no-scope])[:scope]]
+    assert_equal [true, false, true], parse_args(%w[-pts]).values_at(:print, :scope, :title)
   end
 
   test "parse_args: usage errors" do
@@ -1263,11 +1385,48 @@ if ARGV.first == "--test"
 
   test "render_prompt: files, binary note, empty diff" do
     prompt = render_prompt(["a.py", "b.bin"], "", binary: ["b.bin"], status: { "a.py" => "M", "b.bin" => "A" })
-    assert prompt.start_with?("write a commit message for the staged diff below.\n#{RULES}\n\nfiles:\n")
+    assert prompt.start_with?("write a commit message for the staged diff below.\n#{RULES}\n#{RULES_NO_SCOPE}\n\nfiles:\n")
     assert_includes prompt, "  a.py (modified)\n  b.bin (added, binary)\n\nnote: binary files above"
     assert prompt.end_with?("only filenames were sent.\n\ndiff:\n```\n(no text-file diffs)\n```\n")
     plain = render_prompt(["a.py"], "D\n")
     assert plain.end_with?("files:\n  a.py\n\ndiff:\n```\nD\n\n```\n")
+    refute_includes plain, RULES_TITLE
+    assert_includes render_prompt(["a.py"], "D\n", title: true), "#{RULES}\n#{RULES_TITLE}\n#{RULES_NO_SCOPE}\n\nfiles:\n"
+    refute_includes plain, "scope:"
+    refute_includes render_prompt(["a.py"], "D\n", scopes: scope_stats([])), RULES_NO_SCOPE
+    stats = scope_stats(["feat(a): x"])
+    assert_includes render_prompt(["a.py"], "D\n", title: true, scopes: stats),
+                    "#{RULES}\n#{RULES_TITLE}\n#{scope_rules(stats)}\n\nfiles:\n"
+  end
+
+  test "scope_stats: conventional subjects only, hook-valid scopes only, most used first" do
+    stats = scope_stats(["feat(hooks): a", "fix(hooks): b", "chore(fish)!: c", "docs: d", "build(ci): e",
+                         "Merge branch x", "fix(Bad Scope): f", "wip(a): g", "perf(a)?: h", "feat(): i"])
+    assert_equal 9, stats.conventional
+    assert_equal 6, stats.scoped
+    assert_equal({ "hooks" => 2, "a" => 2, "ci" => 1, "fish" => 1 }, stats.counts)
+    assert_equal %w[a hooks ci fish], stats.counts.keys
+    assert_equal ScopeStats.new(conventional: 0, scoped: 0, counts: {}), scope_stats([])
+  end
+
+  test "scope_rules: none, a few, or a habit" do
+    none = scope_rules(scope_stats(["feat: a", "fix: b"]))
+    assert_includes none, "none of the last 2 conventional commits here has a scope, so leave it empty"
+    assert_includes scope_rules(scope_stats([])), "none of the last 0 conventional"
+    few = scope_rules(scope_stats(["feat(x): a"] + ["fix: b"] * 9))
+    assert_includes few, "only 1 of the last 10 conventional commits here have a scope, so prefer leaving it empty. used so far: x (1)."
+    habit = scope_rules(scope_stats(["feat(x): a", "fix(y): b", "fix(x): c", "docs: d"]))
+    assert_includes habit, "3 of the last 4 conventional commits here have a scope. used so far, most frequent first: x (2), y (1). reuse one"
+    [none, few, habit].each { |r| assert_includes r, "leave it empty when unsure, when the change spans several areas" }
+    many = scope_stats((0...40).map { |i| "feat(s#{i}): a" })
+    assert_equal MAX_SCOPES_SHOWN, scope_rules(many).scan(/s\d+ \(1\)/).size
+  end
+
+  test "commit_schema: scope only when asked, every property required" do
+    assert_equal %w[tag scope message], COMMIT_SCHEMA["required"]
+    assert_equal COMMIT_SCHEMA["required"], COMMIT_SCHEMA["properties"].keys
+    assert_equal %w[tag message], commit_schema(scope: false)["required"]
+    refute commit_schema(scope: false)["properties"].key?("scope")
   end
 
   test "claude_args: sandbox flags, thinking off by default" do
@@ -1376,10 +1535,27 @@ if ARGV.first == "--test"
     end
   end
 
+  test "parse_scope: lowercased, empty is none, hook-invalid is false" do
+    assert_equal "auto-commit", parse_scope("scope" => "  Auto-Commit ")
+    assert_equal "v1.2_x", parse_scope("scope" => "v1.2_x")
+    [{}, { "scope" => "" }, { "scope" => "  " }, { "scope" => nil }, { "scope" => 3 }].each do |obj|
+      assert_nil parse_scope(obj), obj.inspect
+    end
+    ["two words", "a/b", "(x)", "café"].each { |s| assert_equal false, parse_scope("scope" => s), s }
+  end
+
+  test "scope_prefix: only known scopes come off" do
+    assert_equal ["auto-commit", "switch to sonnet"], scope_prefix("auto-commit: switch to sonnet", ["auto-commit"])
+    assert_equal ["hooks", "x\n\nbody"], scope_prefix("Hooks:x\n\nbody", ["hooks"])
+    assert_equal [nil, "note: something"], scope_prefix("note: something", ["hooks"])
+    assert_equal [nil, "retry on 5xx: backoff"], scope_prefix("retry on 5xx: backoff", ["5xx"])
+  end
+
   test "format_message and accepts?" do
     assert_equal "fix: patch bug", format_message("fix", "patch bug")
     assert_equal "fix: patch bug", format_message("fix", "patch bug\n  \n")
     assert_equal "fix: patch bug\n\nbecause", format_message("fix", "patch bug\n\nbecause")
+    assert_equal "fix(api): patch bug\n\nbecause", format_message("fix", "patch bug\n\nbecause", scope: "api")
     ["", "y", "Y", " yes\n"].each { |r| assert accepts?(r), r.inspect }
     ["n", "no", "yy", "q"].each { |r| refute accepts?(r), r.inspect }
   end
@@ -1406,11 +1582,63 @@ if ARGV.first == "--test"
   test "generate_message: one call, diff and statuses in the prompt" do
     claude = FakeClaude.new(answer({ "tag" => "fix", "message" => "patch bug" }))
     env, = fake_env(claude: claude)
-    assert_equal %w[fix patch\ bug], generate_message(env, ["a.py"], "diff-a", status: { "a.py" => "M" })
+    assert_equal "fix: patch bug", generate_message(env, ["a.py"], "diff-a", status: { "a.py" => "M" })
     assert_equal 1, claude.calls.size
     prompt = claude.calls[0].last
     assert_includes prompt, "diff-a"
     assert_includes prompt, "  a.py (modified)"
+  end
+
+  test "generate_message: -t asks for no body and drops one that comes anyway" do
+    claude = FakeClaude.new(answer({ "tag" => "fix", "message" => "patch bug\n\nbecause it broke" }))
+    env, = fake_env(claude: claude, title: true)
+    assert_equal "fix: patch bug", generate_message(env, ["a.py"], "diff-a")
+    assert_includes claude.calls[0].last, RULES_TITLE
+  end
+
+  test "generate_message: scope from the field, or lifted off the message" do
+    scopes = scope_stats(["feat(auto-commit): a", "fix(hooks): b"])
+    {
+      { "tag" => "perf", "scope" => "Auto-Commit", "message" => "go faster" } => "perf(auto-commit): go faster",
+      { "tag" => "perf", "scope" => "", "message" => "auto-commit: go faster" } => "perf(auto-commit): go faster",
+      { "tag" => "perf", "scope" => "auto-commit", "message" => "auto-commit: go faster" } => "perf(auto-commit): go faster",
+      { "tag" => "perf", "scope" => "new-bit", "message" => "go faster" } => "perf(new-bit): go faster",
+      { "tag" => "perf", "scope" => "hooks", "message" => "auto-commit: go faster" } => "perf(hooks): auto-commit: go faster",
+      { "tag" => "perf", "scope" => "", "message" => "unknown: go faster" } => "perf: unknown: go faster",
+      { "tag" => "perf", "scope" => "", "message" => "auto-commit:" } => "perf: auto-commit:",
+    }.each do |obj, want|
+      env, = fake_env(claude: FakeClaude.new(answer(obj)))
+      assert_equal want, generate_message(env, ["a.py"], "d", scopes: scopes), obj.inspect
+    end
+
+    claude = FakeClaude.new(answer({ "tag" => "fix", "scope" => "two words", "message" => "x" }))
+    env, _, err = fake_env(claude: claude)
+    assert_equal "fix: x", generate_message(env, ["a.py"], "d", scopes: scopes)
+    assert_equal "[auto-commit] dropped scope \"two words\" from model: only a-z 0-9 . _ - allowed\n", err.string
+    assert_equal COMMIT_SCHEMA, JSON.parse(claude.calls[0][-2])
+    assert_includes claude.calls[0].last, "auto-commit (1), hooks (1)"
+  end
+
+  test "generate_message: no scopes, no scope -- whatever the model says" do
+    claude = FakeClaude.new(answer({ "tag" => "fix", "scope" => "api", "message" => "x" }))
+    env, = fake_env(claude: claude)
+    assert_equal "fix: x", generate_message(env, ["a.py"], "d")
+    refute JSON.parse(claude.calls[0][-2])["properties"].key?("scope")
+    refute_includes claude.calls[0].last, "scope:"
+  end
+
+  test "compose: recent history read for scopes, unless -s" do
+    git = FakeGit.new(staged: ["a.py"], diff: "d", subjects: ["feat(x): a"])
+    claude = FakeClaude.new(answer({ "tag" => "feat", "scope" => "x", "message" => "y" }))
+    env, _, err = fake_env(git: git, claude: claude, verbose: 1)
+    assert_equal "feat(x): y", compose(env)
+    assert_includes git.calls, [:real, :recent_subjects, SCOPE_HISTORY]
+    assert_match(/^\[auto-commit\] scopes: 1 of 1 recent conventional commits, 1 distinct$/, err.string)
+
+    git = FakeGit.new(staged: ["a.py"], diff: "d", subjects: ["feat(x): a"])
+    env, = fake_env(git: git, claude: FakeClaude.new(answer({ "tag" => "feat", "scope" => "x", "message" => "y" })), scope: false)
+    assert_equal "feat: y", compose(env)
+    refute(git.calls.any? { |c| c[1] == :recent_subjects })
   end
 
   test "compose: no diff fetched when only binaries are staged" do
@@ -1427,7 +1655,7 @@ if ARGV.first == "--test"
     assert_operator diff.length, :>, MAX_DIFF_CHARS
     claude = FakeClaude.new(answer({ "tag" => "refactor", "message" => "split module" }))
     env, _, err = fake_env(claude: claude, verbose: 1)
-    assert_equal %w[refactor split\ module], generate_message(env, ["big.py", "small.py"], diff)
+    assert_equal "refactor: split module", generate_message(env, ["big.py", "small.py"], diff)
     assert_equal 1, claude.calls.size
     prompt = claude.calls[0].last
     assert_includes prompt, "diff --git c/big.py"
@@ -1491,8 +1719,12 @@ if ARGV.first == "--test"
     assert_equal 0, run(env)
     assert_empty prompts
     assert_includes git.calls, [:real, :commit, "feat: add thing\n\nbecause"]
-    assert_match(/^\[auto-commit\] resolved: all=false yes=true print=false model=#{DEFAULT_MODEL} variant=#{DEFAULT_VARIANT}$/, err.string)
+    assert_match(/^\[auto-commit\] resolved: all=false yes=true print=false title=false scope=true model=#{DEFAULT_MODEL} variant=#{DEFAULT_VARIANT}$/, err.string)
     assert_match(/^\[auto-commit\] committed\.$/, err.string)
+
+    env, out, = fake_env(git: FakeGit.new(staged: ["a.py"]), claude: FakeClaude.new(answer(OK)), print: true, title: true)
+    assert_equal 0, run(env)
+    assert_equal "feat: add thing\n", out.string
   end
 
   test "read_reply: bytes in, text out, nil at eof" do
@@ -1604,6 +1836,18 @@ if ARGV.first == "--test"
       assert_equal [name], git.staged_files
       assert_includes git.staged_diff, "staged content"
       assert_equal({ name => "A" }, git.staged_name_status)
+    end
+  end
+
+  test "git: recent_subjects, newest first, none on an unborn branch" do
+    in_repo do
+      assert_equal [], Git.new.recent_subjects(5)
+      %w[one two three].each do |name|
+        File.write("#{name}.txt", "#{name}\n")
+        sh("git", "add", "--", "#{name}.txt")
+        fixture_commit("feat(#{name}): add #{name}")
+      end
+      assert_equal ["feat(three): add three", "feat(two): add two"], Git.new.recent_subjects(2)
     end
   end
 
@@ -1822,7 +2066,7 @@ if ARGV.first == "--test"
     in_repo do |dir|
       File.write("hello.txt", "hello\n")
       sh("git", "add", "--", "hello.txt")
-      bin = fake_claude_bin(dir, "cat <<'EOF'\n#{answer({ "tag" => "feat", "message" => "greet the world" }).join("\n")}\nEOF")
+      bin = fake_claude_bin(dir, "cat <<'EOF'\n#{answer({ "tag" => "feat", "scope" => "", "message" => "greet the world" }).join("\n")}\nEOF")
       cfg = default_cfg.merge(yes: true)
       out = StringIO.new
       env = Env.new(git: Git.new, claude: Claude.new(bin: bin), log: Log.new(io: StringIO.new),
@@ -1832,6 +2076,7 @@ if ARGV.first == "--test"
       assert_equal "feat: greet the world\n", sh("git", "log", "-1", "--format=%B").sub(/\n+\z/, "\n")
       argv = File.read(File.join(dir, "argv"))
       assert_includes argv, "--json-schema"
+      assert_includes argv, "none of the last 0 conventional commits here has a scope"
       assert_includes argv, "  hello.txt (added)"
       assert_includes argv, "+hello"
     end
