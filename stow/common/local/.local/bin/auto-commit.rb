@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 # auto-commit -- write a conventional-commit message for the staged changes
-# with a cheap claude model, show it, and commit on y.
+# with a fast claude model, show it, and commit on y.
 #
 # sends the staged diff (trimmed to a fair share per file when it's big) to
 # `claude --print`, sandboxed down to a pure json producer, and gets back a tag
@@ -26,9 +26,10 @@ Thread.report_on_exception = false
 
 VERSION = "0.3.0"
 
-DEFAULT_MODEL = "claude-haiku-5-5"
-# haiku 5.5 thinks whatever alwaysThinkingEnabled says; low effort is the knob
-# that actually shortens a run.
+# sonnet at low effort answers without thinking, which makes it the quicker
+# pick here: haiku 5.5 thinks at every effort, whatever alwaysThinkingEnabled
+# says, and that costs more time than the smaller model saves.
+DEFAULT_MODEL = "claude-sonnet-5-5"
 DEFAULT_VARIANT = "low"
 
 # budget for the diff sent to the model, truncation markers included.
@@ -50,7 +51,7 @@ def option_parser(cfg)
     o.banner = <<~USAGE
       usage: auto-commit.rb [options]
 
-      write a conventional-commit message for the staged changes with a cheap
+      write a conventional-commit message for the staged changes with a fast
       claude model, show it, and commit on y. -a previews `git add -A` against
       a copy of the index, so nothing is staged until you confirm.
 
@@ -261,7 +262,10 @@ class Git
 end
 
 # the user's claude cli. #run yields each stdout line and returns the child's
-# stderr; a failed, timed-out or interrupted run raises instead.
+# stderr; a failed, timed-out or interrupted run raises instead. a block that
+# returns :done has all it needs: #run returns there and then, and the child,
+# which spends most of a second shutting down after its last line, is left to
+# finish and reaped in the background.
 class Claude
   def initialize(bin: "claude", timeout: CLAUDE_TIMEOUT)
     @bin = bin
@@ -295,28 +299,38 @@ class Claude
 
       interrupted = false
       drained = false
+      done = false
       status = nil
       begin
-        out_r.each_line { |line| yield utf8(line) }
+        out_r.each_line do |line|
+          done = yield(utf8(line)) == :done
+          break if done
+        end
         drained = true
       rescue Interrupt
         interrupted = true
       ensure
         out_r.close
-        # anything but a clean eof (ctrl+c, or the caller's block raising)
-        # leaves the child running with nobody reading it. after a clean eof
-        # the watchdog stays up through the wait, in case it never exits.
-        kill(pid) unless drained
-        status, again = reap(pid)
-        watchdog.kill
-        interrupted ||= again
+        if done
+          reap_later(pid, watchdog)
+        else
+          # anything but a clean eof (ctrl+c, or the caller's block raising)
+          # leaves the child running with nobody reading it. after a clean eof
+          # the watchdog stays up through the wait, in case it never exits.
+          kill(pid) unless drained
+          status, again = reap(pid)
+          watchdog.kill
+          interrupted ||= again
+        end
       end
 
       raise GenerateCancelled, "aborted" if interrupted
-      raise GenerateError, "claude cli timed out after #{@timeout}s" if timed_out
 
       errf.rewind
       stderr = utf8(errf.read).strip
+      return stderr if done
+      raise GenerateError, "claude cli timed out after #{@timeout}s" if timed_out
+
       # a signal death reads as rc=-N so it can't pass for a plain exit code.
       rc = status.exitstatus || -status.termsig
       raise GenerateError, "claude cli failed (rc=#{rc}): #{stderr}" unless status.success?
@@ -340,6 +354,16 @@ class Claude
     Process.kill("KILL", pid)
   rescue Errno::ESRCH
     nil
+  end
+
+  # the watchdog outlives #run here, so a child that never exits still gets
+  # killed; it has to go once the pid is reaped, before the pid can be reused.
+  def reap_later(pid, watchdog)
+    Thread.new do
+      Process.wait(pid)
+    ensure
+      watchdog.kill
+    end
   end
 
   # reap the child. returns [status, interrupted], the latter true when a
@@ -763,6 +787,7 @@ def ask_claude(env, prompt)
   begin
     stderr = env.claude.run(claude_args(prompt, model: cfg[:model], variant: cfg[:variant])) do |line|
       on_phase.call(stream.phase, stream.chars) if stream_line(stream, line, on_block: on_block)
+      :done if stream.result
     end
   ensure
     log.clear if log.live?
@@ -988,7 +1013,8 @@ if ARGV.first == "--test"
     end
   end
 
-  # replays canned stream-json lines, then raises `raise_after` if set.
+  # replays canned stream-json lines until the block says :done, then raises
+  # `raise_after` if set.
   class FakeClaude
     attr_reader :calls
 
@@ -1001,7 +1027,7 @@ if ARGV.first == "--test"
 
     def run(args)
       @calls << args
-      @lines.each { |line| yield line }
+      @lines.each { |line| break if yield(line) == :done }
       raise @raise_after if @raise_after
 
       @stderr
@@ -1747,6 +1773,47 @@ if ARGV.first == "--test"
       end
       assert_raises(Errno::ECHILD) { Process.wait(-1, Process::WNOHANG) }
     end
+  end
+
+  test "claude: :done returns at once, the child finishes on its own" do
+    in_tmpdir do |dir|
+      marker = File.join(dir, "finished")
+      bin = fake_claude_bin(dir, "echo warned >&2; echo one; echo two; sleep 1; touch '#{marker}'")
+      lines = []
+      started = monotonic
+      stderr = Claude.new(bin: bin).run([]) do |l|
+        lines << l
+        :done
+      end
+      assert_operator monotonic - started, :<, 0.7
+      assert_equal "warned", stderr
+      assert_equal ["one\n"], lines
+      assert_quick { sleep 0.02 until File.exist?(marker) }
+    end
+  end
+
+  test "claude: a child that lingers after :done still meets the timeout" do
+    in_tmpdir do |dir|
+      pidfile = File.join(dir, "pid")
+      bin = fake_claude_bin(dir, "echo $$ > '#{pidfile}'; echo one; exec sleep 5")
+      Claude.new(bin: bin, timeout: 1).run([]) { |_| :done }
+      pid = Integer(File.read(pidfile))
+      # a zombie still answers signal 0, so this only passes once it's reaped too.
+      assert_quick do
+        loop do
+          Process.kill(0, pid)
+          sleep 0.02
+        rescue Errno::ESRCH
+          break
+        end
+      end
+    end
+  end
+
+  test "ask_claude: stops reading at the result event" do
+    late = ev("type" => "result", "structured_output" => { "tag" => "docs", "message" => "late" })
+    env, = fake_env(claude: FakeClaude.new(answer({ "tag" => "fix", "message" => "x" }) + [late]))
+    assert_equal({ "tag" => "fix", "message" => "x" }, ask_claude(env, "p"))
   end
 
   # --- end to end ---
