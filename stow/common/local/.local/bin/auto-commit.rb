@@ -6,8 +6,8 @@
 #
 # sends the staged diff (trimmed to a fair share per file when it's big) to
 # `claude --print`, sandboxed down to a pure json producer, and gets back a tag
-# and a message. -a previews `git add -A` against a copy of the index, so
-# nothing is staged unless you confirm.
+# and a message. -a, or a list of paths, previews `git add -A` against a copy
+# of the index, so nothing is staged unless you confirm.
 #
 # shells out to the user's `git` and `claude`. the decisions are pure
 # functions; everything with side effects (git, claude, the terminal) comes in
@@ -43,19 +43,22 @@ CLAUDE_TIMEOUT = 120
 class UsageError < StandardError; end
 
 def default_cfg
-  { model: DEFAULT_MODEL, variant: DEFAULT_VARIANT, print: false, yes: false, all: false, title: false, scope: true, verbose: 0 }
+  { model: DEFAULT_MODEL, variant: DEFAULT_VARIANT, print: false, yes: false, all: false, paths: [], title: false, scope: true, verbose: 0 }
 end
 
 def option_parser(cfg)
   OptionParser.new do |o|
     o.banner = <<~USAGE
-      usage: auto-commit.rb [options]
+      usage: auto-commit.rb [options] [path...]
 
       write a conventional-commit message for the staged changes with a fast
       claude model, show it, and commit on y, or on e open it in git's editor
       first (empty it there to abort). -a previews `git add -A` against a copy
       of the index, so nothing is staged until you answer y or e -- and an
       edit aborted in the editor leaves the files staged.
+
+      paths stage just those, the same way, and only when nothing is staged
+      yet, so the commit holds exactly what you named.
 
       options:
     USAGE
@@ -90,9 +93,9 @@ def parse_args(argv)
     raise UsageError, "auto-commit: #{e.message} (see --help)"
   end
   raise UsageError, "auto-commit: -p and -y don't mix (see --help)" if cfg[:print] && cfg[:yes]
-  raise UsageError, "auto-commit: unexpected argument #{argv.first.inspect} (see --help)" unless argv.empty?
+  raise UsageError, "auto-commit: -a and paths don't mix (see --help)" if cfg[:all] && !argv.empty?
 
-  cfg
+  cfg.merge(paths: argv)
 end
 
 # --- output -----------------------------------------------------------------
@@ -222,8 +225,9 @@ class Git
     []
   end
 
-  def add_all
-    run("add", "-A")
+  # no paths: the whole tree.
+  def add(paths)
+    run("add", "-A", "--", *paths)
   end
 
   # -m, not -F: the hooks see exactly what a hand-typed `git commit -m` would.
@@ -234,7 +238,7 @@ class Git
   end
 
   # yields a Git that reads and writes a throwaway copy of the index, so
-  # add_all can be previewed without touching the repo. a fresh repo has no
+  # add can be previewed without touching the repo. a fresh repo has no
   # index file yet; leaving the copy absent is how git spells "empty index",
   # whereas a zero-length file is a parse error.
   def preview
@@ -947,14 +951,20 @@ end
 
 class NothingToCommit < StandardError; end
 
+def staging?(cfg)
+  cfg[:all] || !cfg[:paths].empty?
+end
+
 # stage (if asked), read the index, and return the commit message. `git` is
-# the preview copy under -a.
+# the preview copy under -a or paths.
 def compose(env, git = env.git)
-  git.add_all if env.cfg[:all]
+  paths = env.cfg[:paths]
+  git.add(paths) if staging?(env.cfg)
   status = git.staged_name_status
   files = status.keys
   binary = git.staged_binary_files
   if files.empty?
+    raise NothingToCommit, "no changes in #{paths.join(" ")}; nothing to commit." unless paths.empty?
     if !env.cfg[:all] && git.worktree_dirty?
       raise NothingToCommit, "nothing staged. `git add` what you want committed, or pass -a to stage everything."
     end
@@ -988,12 +998,17 @@ end
 def run(env)
   cfg = env.cfg
   log = env.log
-  log.info "resolved: all=#{cfg[:all]} yes=#{cfg[:yes]} print=#{cfg[:print]} title=#{cfg[:title]} scope=#{cfg[:scope]} model=#{cfg[:model]} variant=#{cfg[:variant]}"
+  log.info "resolved: all=#{cfg[:all]} paths=#{cfg[:paths].join(",")} yes=#{cfg[:yes]} print=#{cfg[:print]} title=#{cfg[:title]} scope=#{cfg[:scope]} model=#{cfg[:model]} variant=#{cfg[:variant]}"
 
   env.git.check_repo
-  # -a is previewed against a copy of the index; the real staging only happens
-  # once the message is confirmed.
-  message = cfg[:all] ? env.git.preview { |git| compose(env, git) } : compose(env)
+  unless cfg[:paths].empty? || (staged = env.git.staged_name_status).empty?
+    log.bad "#{staged.size} file(s) already staged. unstage them (`git restore --staged .`), " \
+            "or `git add` the paths too and run without them."
+    return 2
+  end
+  # -a and paths are previewed against a copy of the index; the real staging
+  # only happens once the message is confirmed.
+  message = staging?(cfg) ? env.git.preview { |git| compose(env, git) } : compose(env)
 
   env.out.puts message
   return 0 if cfg[:print]
@@ -1011,7 +1026,7 @@ def run(env)
     end
   end
 
-  env.git.add_all if cfg[:all]
+  env.git.add(cfg[:paths]) if staging?(cfg)
   env.git.commit(message, edit: answer == :edit)
   log.good "committed."
   0
@@ -1069,8 +1084,9 @@ if ARGV.first == "--test"
     end
   end
 
-  # an in-memory index. add_all stages the unstaged paths; preview hands out a
-  # copy, so whatever happens inside leaves this one alone. calls are recorded
+  # an in-memory index. add stages the unstaged paths (all, or those named);
+  # preview hands out a copy, so whatever happens inside leaves this one
+  # alone. calls are recorded
   # (the preview copy shares the log, tagged :preview), and an Exception in
   # `errors` is raised by the method it's keyed on.
   class FakeGit
@@ -1118,10 +1134,11 @@ if ARGV.first == "--test"
       @subjects.first(limit)
     end
 
-    def add_all
-      call(:add_all)
-      @staged |= @unstaged
-      @unstaged = []
+    def add(paths)
+      call(:add, paths)
+      picked = paths.empty? ? @unstaged : @unstaged & paths
+      @staged |= picked
+      @unstaged -= picked
     end
 
     def commit(message, edit: false)
@@ -1288,8 +1305,13 @@ if ARGV.first == "--test"
     e = assert_raises(UsageError) { parse_args(%w[--model]) }
     assert_equal "auto-commit: missing argument: --model (see --help)", e.message
     assert_raises(UsageError) { parse_args(%w[--bogus]) }
-    e = assert_raises(UsageError) { parse_args(%w[junk]) }
-    assert_match(/unexpected argument "junk"/, e.message)
+    e = assert_raises(UsageError) { parse_args(%w[-a junk]) }
+    assert_equal "auto-commit: -a and paths don't mix (see --help)", e.message
+  end
+
+  test "parse_args: leftover arguments are paths, before or after the options" do
+    assert_equal [[], %w[a.py src/]], [parse_args(%w[-t])[:paths], parse_args(%w[a.py -t src/])[:paths]]
+    assert_equal %w[-y], parse_args(%w[-- -y])[:paths]
   end
 
   # --- output ---
@@ -1704,25 +1726,45 @@ if ARGV.first == "--test"
   test "run: nothing staged vs nothing to commit" do
     nothing_staged = "nothing staged. `git add` what you want committed, or pass -a to stage everything."
     clean = "working tree clean; nothing to commit."
-    [[["a.py"], false, nothing_staged], [[], false, clean], [[], true, clean]].each do |unstaged, all, want|
-      env, _, err = fake_env(git: FakeGit.new(unstaged: unstaged), all: all)
+    [
+      [["a.py"], {}, nothing_staged],
+      [[], {}, clean],
+      [[], { all: true }, clean],
+      [["a.py"], { paths: %w[b.py c.py] }, "no changes in b.py c.py; nothing to commit."],
+    ].each do |unstaged, cfg, want|
+      env, _, err = fake_env(git: FakeGit.new(unstaged: unstaged), **cfg)
       assert_equal 1, run(env)
       assert_equal "[auto-commit] #{want}\n", err.string
     end
+  end
+
+  test "run: paths stage only those, and only into an empty index" do
+    git = FakeGit.new(unstaged: %w[a.py b.py])
+    env, = fake_env(git: git, claude: FakeClaude.new(answer(OK)), paths: ["a.py"], replies: ["y"])
+    assert_equal 0, run(env)
+    assert_equal [[:preview, :add, ["a.py"]], [:real, :add, ["a.py"]]], git.calls.select { |c| c[1] == :add }
+    assert_equal ["a.py"], git.staged_name_status.keys
+
+    git = FakeGit.new(staged: %w[x.py y.py], unstaged: ["a.py"])
+    env, _, err = fake_env(git: git, paths: ["a.py"])
+    assert_equal 2, run(env)
+    assert_equal "[auto-commit] 2 file(s) already staged. unstage them (`git restore --staged .`), " \
+                 "or `git add` the paths too and run without them.\n", err.string
+    assert_equal [[:real, :check_repo], [:real, :staged_name_status]], git.calls
   end
 
   test "run: -a stages on a copy until confirmed, for real just before the commit" do
     git = FakeGit.new(staged: ["a.py"], unstaged: ["new.py"])
     env, = fake_env(git: git, claude: FakeClaude.new(answer(OK)), all: true, replies: ["n"])
     assert_equal 1, run(env)
-    assert_equal [[:real, :preview], [:preview, :add_all]], git.calls.select { |c| %i[preview add_all].include?(c[1]) }
+    assert_equal [[:real, :preview], [:preview, :add, []]], git.calls.select { |c| %i[preview add].include?(c[1]) }
     assert_equal ["a.py"], git.staged_name_status.keys
 
     git = FakeGit.new(staged: ["a.py"], unstaged: ["new.py"])
     env, = fake_env(git: git, claude: FakeClaude.new(answer(OK)), all: true, replies: ["e"])
     assert_equal 0, run(env)
     tail = git.calls.drop_while { |c| c[0] == :preview || %i[check_repo preview].include?(c[1]) }
-    assert_equal [[:real, :add_all], [:real, :commit, "feat: add thing\n\nbecause", :edit]], tail
+    assert_equal [[:real, :add, []], [:real, :commit, "feat: add thing\n\nbecause", :edit]], tail
   end
 
   test "run: outside a repo, -a or not" do
@@ -1810,7 +1852,7 @@ if ARGV.first == "--test"
       before = sh("git", "status", "--porcelain")
       git = Git.new
       git.preview do |copy|
-        copy.add_all
+        copy.add([])
         # an empty index would lose kept.log: add -A never re-adds an ignored file.
         assert_equal({ "tracked.txt" => "M", "untracked.txt" => "A" }, copy.staged_name_status)
       end
@@ -1819,12 +1861,27 @@ if ARGV.first == "--test"
     end
   end
 
+  test "git: add stages only the named paths, deletions too, and refuses a typo" do
+    in_repo do
+      File.write("gone.txt", "x\n")
+      sh("git", "add", "--", "gone.txt")
+      fixture_commit("chore: init")
+      File.delete("gone.txt")
+      File.write("a.txt", "a\n")
+      File.write("b.txt", "b\n")
+      git = Git.new
+      git.add(%w[a.txt gone.txt])
+      assert_equal({ "a.txt" => "A", "gone.txt" => "D" }, git.staged_name_status)
+      assert_raises(GitError) { git.add(["nope.txt"]) }
+    end
+  end
+
   test "git: preview in a repo with no index file yet" do
     in_repo do
       File.write("first.txt", "new\n")
       refute File.exist?(".git/index")
       Git.new.preview do |copy|
-        copy.add_all
+        copy.add([])
         assert_equal({ "first.txt" => "A" }, copy.staged_name_status)
       end
       assert_empty Git.new.staged_name_status
