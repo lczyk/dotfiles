@@ -19,6 +19,8 @@ endif
 STOW_TARGET    ?= $(HOME)
 STOW_COMMON    := stow/common
 STOW_PROFILE   := stow/$(PROFILE)
+# copilot writes its lock beside the real settings.json, i.e. inside the package.
+STOW_IGNORE    := --ignore='settings\.json\.lock'
 
 COMMON_DIRS  := $(shell find $(STOW_COMMON) -mindepth 1 -maxdepth 1 -type d | sed 's|^$(STOW_COMMON)/||' | sort)
 PROFILE_DIRS := $(shell [ -d $(STOW_PROFILE) ] && find $(STOW_PROFILE) -mindepth 1 -maxdepth 1 -type d | sed 's|^$(STOW_PROFILE)/||' | sort)
@@ -45,7 +47,7 @@ install: build  ## Symlink rust binaries into ~/.local/bin
 .PHONY: stow
 stow:  ## Stow common + $(PROFILE) packages into $$HOME
 	@for d in $(COMMON_DIRS); do \
-		stow --restow --no-folding --dir=$(STOW_COMMON) --target=$(STOW_TARGET) "$$d" && echo "Stowed common/$$d" || echo "Failed common/$$d"; \
+		stow --restow --no-folding $(STOW_IGNORE) --dir=$(STOW_COMMON) --target=$(STOW_TARGET) "$$d" && echo "Stowed common/$$d" || echo "Failed common/$$d"; \
 	done
 	@for d in $(PROFILE_DIRS); do \
 		stow --restow --dir=$(STOW_PROFILE) --target=$(STOW_TARGET) "$$d" && echo "Stowed $(PROFILE)/$$d" || echo "Failed $(PROFILE)/$$d"; \
@@ -57,7 +59,7 @@ unstow:  ## Unstow common + $(PROFILE) packages from $$HOME
 		stow --delete --dir=$(STOW_PROFILE) --target=$(STOW_TARGET) "$$d" && echo "Unstowed $(PROFILE)/$$d" || echo "Failed $(PROFILE)/$$d"; \
 	done
 	@for d in $(COMMON_DIRS); do \
-		stow --delete --no-folding --dir=$(STOW_COMMON) --target=$(STOW_TARGET) "$$d" && echo "Unstowed common/$$d" || echo "Failed common/$$d"; \
+		stow --delete --no-folding $(STOW_IGNORE) --dir=$(STOW_COMMON) --target=$(STOW_TARGET) "$$d" && echo "Unstowed common/$$d" || echo "Failed common/$$d"; \
 	done
 
 .PHONY: list-stow
