@@ -76,7 +76,8 @@ def option_parser(cfg)
       exit 0
     end
     o.on("-h", "--help", "show this help") do
-      puts o
+      color = $stdout.tty? && !ENV.key?("NO_COLOR")
+      puts color ? paint_help(o.to_s, method(:sgr)) : o
       exit 0
     end
   end
@@ -103,6 +104,16 @@ end
 # basic 8-color SGR only (30-37), same palette as gh-retry.
 def sgr(code, str)
   "\e[#{code}m#{str}\e[0m"
+end
+
+# --help for a terminal: headers blue, switches green, argument names yellow,
+# `code` cyan. colour only wraps what's there, so the columns stay aligned.
+def paint_help(text, paint)
+  text.gsub(/^(?:usage|options):/) { paint.call("34", $&) }
+      .gsub(/`[^`]+`/) { paint.call("36", $&) }
+      .gsub(/^(\s+)(-\S.*?)(?=\s{2,}|$)/) do
+        "#{$1}#{$2.gsub(/--?[\w-]+/) { paint.call("32", $&) }.gsub(/\b[A-Z]+\b/) { paint.call("33", $&) }}"
+      end
 end
 
 # everything but the message and the y/n prompt goes through here, to stderr.
