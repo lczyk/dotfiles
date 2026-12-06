@@ -24,7 +24,7 @@ require "fileutils"
 # clean ctrl+c: don't dump the watchdog or open3 reader-thread backtraces.
 Thread.report_on_exception = false
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 # sonnet at low effort answers without thinking, which makes it the quicker
 # pick here: haiku 5.5 thinks at every effort, whatever alwaysThinkingEnabled
