@@ -52,10 +52,11 @@ def option_parser(cfg)
       usage: auto-commit.rb [options] [path...]
 
       write a conventional-commit message for the staged changes with a fast
-      claude model, show it, and commit on y, or on e open it in git's editor
-      first (empty it there to abort). -a previews `git add -A` against a copy
-      of the index, so nothing is staged until you answer y or e -- and an
-      edit aborted in the editor leaves the files staged.
+      claude model, show it, and commit on y, with the subject alone on t, or
+      on e open it in git's editor first (empty it there to abort). -a
+      previews `git add -A` against a copy of the index, so nothing is staged
+      until you answer y, t or e -- and an edit aborted in the editor leaves
+      the files staged.
 
       paths stage just those, the same way, and only when nothing is staged
       yet, so the commit holds exactly what you named.
@@ -839,10 +840,11 @@ def read_reply(io)
   line && utf8(line)
 end
 
-# :commit, :edit, or nil for anything that isn't a yes.
+# :commit, :title, :edit, or nil for anything that isn't a yes.
 def choice(reply)
   case reply.strip.downcase
   when "", "y", "yes" then :commit
+  when "t", "title" then :title
   when "e", "edit" then :edit
   end
 end
@@ -1027,7 +1029,7 @@ def run(env)
   env.out.puts
   answer = :commit
   unless cfg[:yes]
-    reply = env.input.call("#{log.paint("34", "commit with this message? [Y/n/e]")} ")
+    reply = env.input.call("#{log.paint("34", "commit with this message? [Y/n/[e]dit/[t]itle]")} ")
     return aborted(env) if reply.nil?
 
     answer = choice(reply)
@@ -1037,6 +1039,7 @@ def run(env)
     end
   end
 
+  message = message.lines.first.strip if answer == :title
   env.git.add(cfg[:paths]) if staging?(cfg)
   env.git.commit(message, edit: answer == :edit)
   log.good "committed."
@@ -1580,6 +1583,7 @@ if ARGV.first == "--test"
     assert_equal "fix(api): patch bug\n\nbecause", format_message("fix", "patch bug\n\nbecause", scope: "api")
     ["", "y", "Y", " yes\n"].each { |r| assert_equal :commit, choice(r), r.inspect }
     ["e", "E\n", " edit "].each { |r| assert_equal :edit, choice(r), r.inspect }
+    ["t", "Title\n"].each { |r| assert_equal :title, choice(r), r.inspect }
     ["n", "no", "yy", "q", "ed"].each { |r| assert_nil choice(r), r.inspect }
   end
 
@@ -1690,14 +1694,15 @@ if ARGV.first == "--test"
 
   OK = { "tag" => "feat", "message" => "add thing\n\nbecause" }.freeze
 
-  test "run: enter commits, e commits through the editor" do
-    [["\n", []], ["e\n", [:edit]]].each do |reply, edit|
+  test "run: enter commits, e commits through the editor, t commits the subject alone" do
+    [["\n", ["feat: add thing\n\nbecause"]], ["e\n", ["feat: add thing\n\nbecause", :edit]],
+     ["t\n", ["feat: add thing"]]].each do |reply, commit|
       git = FakeGit.new(staged: ["a.py"])
       env, out, err, prompts = fake_env(git: git, claude: FakeClaude.new(answer(OK)), replies: [reply])
       assert_equal 0, run(env)
       assert_equal "feat: add thing\n\nbecause\n\n", out.string
-      assert_equal ["commit with this message? [Y/n/e] "], prompts
-      assert_equal [[:real, :commit, "feat: add thing\n\nbecause", *edit]], git.calls.select { |c| c[1] == :commit }
+      assert_equal ["commit with this message? [Y/n/[e]dit/[t]itle] "], prompts
+      assert_equal [[:real, :commit, *commit]], git.calls.select { |c| c[1] == :commit }
       assert_equal "", err.string
     end
   end
