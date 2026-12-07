@@ -9,10 +9,13 @@
 # and a message. -a, or a list of paths, previews `git add -A` against a copy
 # of the index, so nothing is staged unless you confirm.
 #
+# --base-url asks an openai-compatible server instead (llama.cpp, ollama,
+# vllm and the like), with the same prompt and schema.
+#
 # shells out to the user's `git` and `claude`. the decisions are pure
-# functions; everything with side effects (git, claude, the terminal) comes in
-# through an Env, which `auto-commit.rb --test` swaps for fakes to run the
-# built-in self-test.
+# functions; everything with side effects (git, claude, the server, the
+# terminal) comes in through an Env, which `auto-commit.rb --test` swaps for
+# fakes to run the built-in self-test.
 
 require "optparse"
 require "json"
@@ -20,6 +23,8 @@ require "open3"
 require "tmpdir"
 require "tempfile"
 require "fileutils"
+require "net/http"
+require "uri"
 
 # clean ctrl+c: don't dump the watchdog or open3 reader-thread backtraces.
 Thread.report_on_exception = false
@@ -35,15 +40,34 @@ DEFAULT_VARIANT = "low"
 # budget for the diff sent to the model, truncation markers included.
 MAX_DIFF_CHARS = 50_000
 
-# kill the cli if a single invocation runs longer than this.
-CLAUDE_TIMEOUT = 120
+# give up on a single cli run or server request after this many seconds.
+MODEL_TIMEOUT = 120
+
+# --base-url defaults. a local server tends to run an 8k-token context, which
+# has to hold the rules, the diff and the reply. the token cap stops a small
+# model that loops before it eats the whole timeout.
+SERVER_MAX_DIFF_CHARS = 16_000
+SERVER_MAX_TOKENS = 1024
+SERVER_TEMPERATURE = 0.2
 
 # --- command line -----------------------------------------------------------
 
 class UsageError < StandardError; end
 
 def default_cfg
-  { model: DEFAULT_MODEL, variant: DEFAULT_VARIANT, print: false, yes: false, all: false, paths: [], title: false, scope: true, verbose: 0 }
+  { model: nil, variant: DEFAULT_VARIANT, base_url: nil, max_diff: nil, print: false, yes: false, all: false,
+    paths: [], title: false, scope: true, verbose: 0 }
+end
+
+def diff_budget(cfg)
+  cfg[:max_diff] || (cfg[:base_url] ? SERVER_MAX_DIFF_CHARS : MAX_DIFF_CHARS)
+end
+
+def server_url?(url)
+  uri = URI.parse(url)
+  %w[http https].include?(uri.scheme) && !uri.host.to_s.empty?
+rescue URI::InvalidURIError
+  false
 end
 
 def option_parser(cfg)
@@ -61,6 +85,10 @@ def option_parser(cfg)
       paths stage just those, the same way, and only when nothing is staged
       yet, so the commit holds exactly what you named.
 
+      --base-url asks an openai-compatible server (llama.cpp, ollama, vllm,
+      ...) in place of claude. AUTO_COMMIT_API_KEY, if set, goes along as a
+      bearer token.
+
       options:
     USAGE
 
@@ -70,8 +98,11 @@ def option_parser(cfg)
     o.on("-t", "--title", "subject line only, no body") { cfg[:title] = true }
     o.on("-s", "--no-scope", "no (scope) after the tag, and no look at past commits for one") { cfg[:scope] = false }
     o.on("-v", "--verbose", "repeatable, all to stderr. -v: progress, -vv: + model output, -vvv: + what we sent") { cfg[:verbose] += 1 }
-    o.on("--model MODEL", "model id (default #{cfg[:model]})") { |v| cfg[:model] = v }
+    o.on("--model MODEL", "model id (default #{DEFAULT_MODEL}, or the server's first with --base-url)") { |v| cfg[:model] = v }
     o.on("--variant VARIANT", "passed to claude as --effort (default #{cfg[:variant]}); none pins thinking off instead") { |v| cfg[:variant] = v }
+    o.on("--base-url URL", "ask an openai-compatible server at URL (.../v1) instead of claude") { |v| cfg[:base_url] = v }
+    o.on("--max-diff CHARS", Integer,
+         "diff budget in chars (default #{MAX_DIFF_CHARS}, #{SERVER_MAX_DIFF_CHARS} with --base-url)") { |v| cfg[:max_diff] = v }
     o.on("--version", "show the version") do
       puts "auto-commit #{VERSION}"
       exit 0
@@ -96,6 +127,10 @@ def parse_args(argv)
   end
   raise UsageError, "auto-commit: -p and -y don't mix (see --help)" if cfg[:print] && cfg[:yes]
   raise UsageError, "auto-commit: -a and paths don't mix (see --help)" if cfg[:all] && !argv.empty?
+  if cfg[:base_url] && !server_url?(cfg[:base_url])
+    raise UsageError, "auto-commit: --base-url wants an http(s) url, got #{cfg[:base_url]} (see --help)"
+  end
+  raise UsageError, "auto-commit: --max-diff must be positive (see --help)" if cfg[:max_diff]&.<(1)
 
   cfg.merge(paths: argv)
 end
@@ -303,7 +338,7 @@ end
 # which spends most of a second shutting down after its last line, is left to
 # finish and reaped in the background.
 class Claude
-  def initialize(bin: "claude", timeout: CLAUDE_TIMEOUT)
+  def initialize(bin: "claude", timeout: MODEL_TIMEOUT)
     @bin = bin
     @timeout = timeout
   end
@@ -417,7 +452,80 @@ class Claude
   end
 end
 
-Env = Struct.new(:git, :claude, :log, :cfg, :out, :input, keyword_init: true)
+# a non-2xx answer from the server, kept apart so the caller can retry.
+class HTTPError < GenerateError
+  attr_reader :code, :body
+
+  def initialize(code, body)
+    @code = code
+    @body = body
+    super("server answered #{code}: #{error_text(body)}")
+  end
+
+  private
+
+  def error_text(body)
+    msg = JSON.parse(body).then { |j| dig_hash(j, "error", "message") || dig_hash(j, "error") }
+    msg.is_a?(String) ? msg.lines.first.to_s.strip : body[0, 300]
+  rescue JSON::ParserError
+    body[0, 300].strip
+  end
+end
+
+# an openai-compatible http api at `base_url` (the part before
+# /chat/completions). every answer has to be a json object.
+class OpenAICompat
+  def initialize(base_url, timeout: MODEL_TIMEOUT, api_key: ENV.fetch("AUTO_COMMIT_API_KEY", nil))
+    @base = URI.parse(base_url)
+    @timeout = timeout
+    @api_key = api_key
+  end
+
+  def models
+    data = request(Net::HTTP::Get.new(path("models")))["data"]
+    Array(data).filter_map { |m| m["id"] if m.is_a?(Hash) && m["id"].is_a?(String) }
+  end
+
+  def chat(body)
+    req = Net::HTTP::Post.new(path("chat/completions"), "content-type" => "application/json")
+    req.body = JSON.generate(body)
+    request(req)
+  end
+
+  private
+
+  def path(rest)
+    "#{@base.path.chomp("/")}/#{rest}"
+  end
+
+  def request(req)
+    req["authorization"] = "Bearer #{@api_key}" unless @api_key.to_s.empty?
+    res = Net::HTTP.start(@base.host, @base.port, use_ssl: @base.scheme == "https", open_timeout: 5,
+                                                  read_timeout: @timeout, write_timeout: @timeout) do |http|
+      http.request(req)
+    end
+    body = utf8(res.body.to_s)
+    raise HTTPError.new(res.code.to_i, body) unless res.is_a?(Net::HTTPSuccess)
+
+    obj = JSON.parse(body)
+    raise GenerateError, "server answered with json that isn't an object: #{body[0, 200]}" unless obj.is_a?(Hash)
+
+    obj
+  rescue GenerateError
+    raise
+  rescue JSON::ParserError
+    raise GenerateError, "server answered with something other than json: #{JSON.generate(body[0, 200])}"
+  rescue Net::OpenTimeout
+    raise GenerateError, "timed out connecting to #{@base}"
+  rescue Net::ReadTimeout, Net::WriteTimeout
+    raise GenerateError, "server at #{@base} timed out after #{@timeout}s"
+  rescue StandardError => e
+    # refused, dns, tls: all the same to the user -- nothing there to ask.
+    raise GenerateError, "can't reach #{@base}: #{e.message}"
+  end
+end
+
+Env = Struct.new(:git, :claude, :server, :log, :cfg, :out, :input, keyword_init: true)
 
 # --- decisions --------------------------------------------------------------
 
@@ -880,8 +988,9 @@ end
 # one sandboxed model call. returns the structured output, unvalidated.
 def ask_claude(env, prompt, schema: COMMIT_SCHEMA)
   cfg = env.cfg
+  model = cfg[:model] || DEFAULT_MODEL
   log = env.log.with_label("claude")
-  log.debug "running: claude --model #{cfg[:model]} --effort #{cfg[:variant]} ..."
+  log.debug "running: claude --model #{model} --effort #{cfg[:variant]} ..."
   log.trace "prompt (#{prompt.length} chars):\n#{prompt}"
 
   started = monotonic
@@ -903,7 +1012,7 @@ def ask_claude(env, prompt, schema: COMMIT_SCHEMA)
 
   log.redraw("connecting (0s)") if log.live?
   begin
-    stderr = env.claude.run(claude_args(prompt, model: cfg[:model], variant: cfg[:variant], schema: schema)) do |line|
+    stderr = env.claude.run(claude_args(prompt, model: model, variant: cfg[:variant], schema: schema)) do |line|
       on_phase.call(stream.phase, stream.chars) if stream_line(stream, line, on_block: on_block)
       :done if stream.result
     end
@@ -928,19 +1037,107 @@ def ask_claude(env, prompt, schema: COMMIT_SCHEMA)
   structured
 end
 
+# --- openai-compatible server -----------------------------------------------
+
+# openai, llama-server, vllm and ollama take json_schema. llama-cpp-python
+# knows only json_object, with the schema alongside, and answers the other
+# with a 500 that names response_format.
+def response_formats(schema)
+  [{ "type" => "json_schema", "json_schema" => { "name" => "commit", "strict" => true, "schema" => schema } },
+   { "type" => "json_object", "schema" => schema }]
+end
+
+def schema_refused?(err)
+  (400..499).cover?(err.code) || err.body.include?("response_format")
+end
+
+# a server that ignores the schema tends to wrap the json in a markdown fence.
+def parse_reply(content)
+  raise GenerateError, "empty reply from server" unless content.is_a?(String) && !content.strip.empty?
+
+  obj = JSON.parse(content.strip.sub(/\A```(?:json)?[ \t]*\n(.*?)\n?```\z/m, '\1'))
+  raise GenerateError, "server reply isn't a json object: #{JSON.generate(content[0, 200])}" unless obj.is_a?(Hash)
+
+  obj
+rescue JSON::ParserError
+  raise GenerateError, "server reply isn't json: #{JSON.generate(content[0, 200])}"
+end
+
+# the status line has no stream to drive it here, so a thread ticks it over.
+def ticking(log, started)
+  return yield unless log.live?
+
+  ticker = Thread.new do
+    loop do
+      log.redraw("waiting (#{format("%.0f", monotonic - started)}s)")
+      sleep 0.5
+    end
+  end
+  begin
+    yield
+  ensure
+    ticker.kill.join
+    log.clear
+  end
+end
+
+# one model call through env.server. returns the structured output, unvalidated.
+def ask_server(env, prompt, schema: COMMIT_SCHEMA)
+  cfg = env.cfg
+  log = env.log.with_label("server")
+  model = cfg[:model]
+  unless model
+    ids = env.server.models
+    raise GenerateError, "#{cfg[:base_url]} lists no models; pass --model" if ids.empty?
+
+    model = ids.first
+    log.info "model: #{model} (first of #{ids.size} listed)"
+  end
+  log.debug "asking #{model} at #{cfg[:base_url]}"
+  log.trace "prompt (#{prompt.length} chars):\n#{prompt}"
+
+  body = { "model" => model, "max_tokens" => SERVER_MAX_TOKENS, "temperature" => SERVER_TEMPERATURE,
+           "messages" => [{ "role" => "system", "content" => SYSTEM_PROMPT }, { "role" => "user", "content" => prompt }] }
+  strict, loose = response_formats(schema)
+  started = monotonic
+  log.info "waiting for #{model}"
+  res = ticking(log, started) do
+    env.server.chat(body.merge("response_format" => strict))
+  rescue HTTPError => e
+    raise unless schema_refused?(e)
+
+    log.debug "json_schema refused (#{e.message}); retrying with json_object"
+    env.server.chat(body.merge("response_format" => loose))
+  end
+
+  choice = Array(res["choices"]).first
+  usage = res["usage"].is_a?(Hash) ? res["usage"] : {}
+  log.info format("done in %<s>.1fs (%<in>d in, %<out>d out)", s: monotonic - started,
+                                                                in: usage["prompt_tokens"].to_i, out: usage["completion_tokens"].to_i)
+  log.warn "output hit the token cap; the message may be truncated" if dig_hash(choice, "finish_reason") == "length"
+  content = dig_hash(choice, "message", "content")
+  log.debug "reply: #{content}"
+  parse_reply(content)
+end
+
+def ask_model(env, prompt, schema:)
+  env.cfg[:base_url] ? ask_server(env, prompt, schema: schema) : ask_claude(env, prompt, schema: schema)
+end
+
 # returns the commit message for the staged `files` and their combined `full`
 # diff. `scopes` as for render_prompt.
 def generate_message(env, files, full, binary: [], status: {}, scopes: nil)
-  diff = fit(full, files, MAX_DIFF_CHARS, log: env.log)
+  budget = diff_budget(env.cfg)
+  diff = fit(full, files, budget, log: env.log)
   if diff.length < full.length
-    env.log.info "#{files.size} files, diff #{full.length} chars > #{MAX_DIFF_CHARS} -> trimmed to #{diff.length}"
+    env.log.info "#{files.size} files, diff #{full.length} chars > #{budget} -> trimmed to #{diff.length}"
   else
     env.log.info "#{files.size} files, diff #{full.length} chars, sent whole"
   end
 
   title = env.cfg[:title]
   prompt = render_prompt(files, diff, binary: binary, status: status, title: title, scopes: scopes)
-  obj = ask_claude(env, prompt, schema: commit_schema(scope: !scopes.nil?))
+  obj = ask_model(env, prompt, schema: commit_schema(scope: !scopes.nil?))
   tag, message = parse_commit(obj)
   scope = nil
   if scopes
@@ -1011,7 +1208,7 @@ end
 def run(env)
   cfg = env.cfg
   log = env.log
-  log.info "resolved: all=#{cfg[:all]} paths=#{cfg[:paths].join(",")} yes=#{cfg[:yes]} print=#{cfg[:print]} title=#{cfg[:title]} scope=#{cfg[:scope]} model=#{cfg[:model]} variant=#{cfg[:variant]}"
+  log.info "resolved: all=#{cfg[:all]} paths=#{cfg[:paths].join(",")} yes=#{cfg[:yes]} print=#{cfg[:print]} title=#{cfg[:title]} scope=#{cfg[:scope]} model=#{cfg[:model]} variant=#{cfg[:variant]} base_url=#{cfg[:base_url]}"
 
   env.git.check_repo
   unless cfg[:paths].empty? || (staged = env.git.staged_name_status).empty?
@@ -1073,7 +1270,8 @@ def main(argv)
     $stdout.flush
     read_reply($stdin)
   end
-  env = Env.new(git: Git.new, claude: Claude.new, log: log, cfg: cfg, out: $stdout, input: input)
+  server = cfg[:base_url] && OpenAICompat.new(cfg[:base_url])
+  env = Env.new(git: Git.new, claude: Claude.new, server: server, log: log, cfg: cfg, out: $stdout, input: input)
   exit run(env)
 end
 
@@ -1082,6 +1280,7 @@ end
 if ARGV.first == "--test"
   require "minitest"
   require "stringio"
+  require "socket"
 
   TESTS = []
 
@@ -1194,6 +1393,31 @@ if ARGV.first == "--test"
     end
   end
 
+  # answers chat with each of `replies` in turn, raising one that's an
+  # Exception, and models with `models`. calls are recorded.
+  class FakeServer
+    attr_reader :calls
+
+    def initialize(replies = [], models: ["local-m"])
+      @replies = replies.dup
+      @models = models
+      @calls = []
+    end
+
+    def models
+      @calls << [:models]
+      @models
+    end
+
+    def chat(body)
+      @calls << [:chat, body]
+      reply = @replies.shift
+      raise reply if reply.is_a?(Exception)
+
+      reply
+    end
+  end
+
   def ev(obj)
     JSON.generate(obj)
   end
@@ -1233,7 +1457,13 @@ if ARGV.first == "--test"
           "usage" => { "input_tokens" => 10, "cache_read_input_tokens" => 5, "output_tokens" => 7 } }.merge(result))]
   end
 
-  def fake_env(git: FakeGit.new, claude: FakeClaude.new, replies: [], verbose: 0, **cfg)
+  # a chat completion carrying `structured`, or `content` as is.
+  def completion(structured, finish: "stop", content: nil)
+    { "choices" => [{ "message" => { "content" => content || JSON.generate(structured) }, "finish_reason" => finish }],
+      "usage" => { "prompt_tokens" => 12, "completion_tokens" => 3 } }
+  end
+
+  def fake_env(git: FakeGit.new, claude: FakeClaude.new, server: nil, replies: [], verbose: 0, **cfg)
     out = StringIO.new
     err = StringIO.new
     prompts = []
@@ -1245,13 +1475,39 @@ if ARGV.first == "--test"
       reply
     end
     cfg = default_cfg.merge(verbose: verbose).merge(cfg)
-    env = Env.new(git: git, claude: claude, log: Log.new(io: err, level: verbose), cfg: cfg, out: out, input: input)
+    env = Env.new(git: git, claude: claude, server: server, log: Log.new(io: err, level: verbose), cfg: cfg, out: out,
+                  input: input)
     [env, out, err, prompts]
   end
 
   def diff_chunk(path, body_lines)
     body = (0...body_lines).map { |i| "+line #{i}\n" }.join
     "diff --git c/#{path} i/#{path}\n--- c/#{path}\n+++ i/#{path}\n@@ -0,0 +1 @@\n#{body}"
+  end
+
+  # an http server on a free port that answers one connection per
+  # [status, body, delay] in `responses`, recording each request. yields its
+  # base url and the requests.
+  def with_http_stub(responses)
+    tcp = TCPServer.new("127.0.0.1", 0)
+    requests = []
+    thread = Thread.new do
+      responses.each do |status, body, delay|
+        client = tcp.accept
+        head = +""
+        while (line = client.gets) && line != "\r\n"
+          head << line
+        end
+        requests << { head: head, body: client.read(head[/^content-length: *(\d+)/i, 1].to_i) }
+        sleep delay if delay
+        client.write("HTTP/1.1 #{status} X\r\ncontent-length: #{body.bytesize}\r\nconnection: close\r\n\r\n#{body}")
+        client.close
+      end
+    end
+    yield "http://127.0.0.1:#{tcp.addr[1]}/v1", requests
+  ensure
+    thread&.kill
+    tcp&.close
   end
 
   def sh(*args, stdin: "")
@@ -1321,6 +1577,18 @@ if ARGV.first == "--test"
     assert_raises(UsageError) { parse_args(%w[--bogus]) }
     e = assert_raises(UsageError) { parse_args(%w[-a junk]) }
     assert_equal "auto-commit: -a and paths don't mix (see --help)", e.message
+  end
+
+  test "parse_args: --base-url and --max-diff" do
+    cfg = parse_args(%w[--base-url http://127.0.0.1:8080/v1 --max-diff 9000])
+    assert_equal ["http://127.0.0.1:8080/v1", 9000], cfg.values_at(:base_url, :max_diff)
+    assert_equal [MAX_DIFF_CHARS, SERVER_MAX_DIFF_CHARS, 9000],
+                 [diff_budget(default_cfg), diff_budget(default_cfg.merge(base_url: "http://h")), diff_budget(cfg)]
+    ["localhost:8080", "ftp://h/v1", "http://", "http://a b"].each do |url|
+      e = assert_raises(UsageError) { parse_args(["--base-url", url]) }
+      assert_equal "auto-commit: --base-url wants an http(s) url, got #{url} (see --help)", e.message
+    end
+    %w[0 -5 lots].each { |n| assert_raises(UsageError, n) { parse_args(["--max-diff", n]) } }
   end
 
   test "parse_args: leftover arguments are paths, before or after the options" do
@@ -1688,6 +1956,82 @@ if ARGV.first == "--test"
     assert_match(/^\[auto-commit claude\] prompt \(6 chars\):\nPROMPT$/, err.string)
     assert_match(/^\[auto-commit claude\] stderr:\nnoise$/, err.string)
     assert_match(/^\[auto-commit claude\] sandbox: model=m tools=StructuredOutput mcp=null permissions=$/, err.string)
+  end
+
+  test "parse_reply: plain or fenced json objects only" do
+    assert_equal({ "tag" => "fix" }, parse_reply(' {"tag": "fix"} '))
+    assert_equal({ "tag" => "fix" }, parse_reply("```json\n{\"tag\": \"fix\"}\n```"))
+    {
+      nil => "empty reply from server",
+      "  " => "empty reply from server",
+      "[1]" => 'server reply isn\'t a json object: "[1]"',
+      "sure! here" => 'server reply isn\'t json: "sure! here"',
+    }.each do |content, want|
+      e = assert_raises(GenerateError) { parse_reply(content) }
+      assert_equal want, e.message
+    end
+  end
+
+  test "ask_server: model from the server's list unless given, summary under -v" do
+    server = FakeServer.new([completion({ "tag" => "fix", "message" => "x" })], models: %w[a b])
+    env, _, err = fake_env(server: server, base_url: "http://h/v1", verbose: 2)
+    assert_equal({ "tag" => "fix", "message" => "x" }, ask_server(env, "PROMPT"))
+    assert_equal [:models], server.calls[0]
+    body = server.calls[1][1]
+    assert_equal ["a", SERVER_MAX_TOKENS, SYSTEM_PROMPT, "PROMPT"],
+                 [body["model"], body["max_tokens"], *body["messages"].map { |m| m["content"] }]
+    assert_equal response_formats(COMMIT_SCHEMA)[0], body["response_format"]
+    log = err.string
+    assert_includes log, "[auto-commit server] model: a (first of 2 listed)\n"
+    assert_match(/^\[auto-commit server\] done in \d+\.\ds \(12 in, 3 out\)$/, log)
+    assert_includes log, "[auto-commit server] reply: {\"tag\":\"fix\",\"message\":\"x\"}\n"
+
+    server = FakeServer.new([completion({ "tag" => "fix", "message" => "x" })])
+    env, = fake_env(server: server, base_url: "http://h/v1", model: "given")
+    ask_server(env, "p")
+    assert_equal [[:chat, "given"]], server.calls.map { |name, b| [name, b["model"]] }
+
+    env, = fake_env(server: FakeServer.new(models: []), base_url: "http://h/v1")
+    e = assert_raises(GenerateError) { ask_server(env, "p") }
+    assert_equal "http://h/v1 lists no models; pass --model", e.message
+  end
+
+  test "ask_server: a refused json_schema retries as json_object, other failures don't" do
+    ok = completion({ "tag" => "fix", "message" => "x" })
+    [HTTPError.new(422, "{}"), HTTPError.new(500, '{"error":{"message":"response_format: wants text or json_object"}}')].each do |refusal|
+      server = FakeServer.new([refusal, ok])
+      env, = fake_env(server: server, base_url: "http://h/v1", model: "m")
+      assert_equal "fix", ask_server(env, "p")["tag"]
+      assert_equal [response_formats(COMMIT_SCHEMA)[0], { "type" => "json_object", "schema" => COMMIT_SCHEMA }],
+                   server.calls.map { |_, b| b["response_format"] }
+    end
+    server = FakeServer.new([HTTPError.new(500, "out of memory"), ok])
+    env, = fake_env(server: server, base_url: "http://h/v1", model: "m")
+    e = assert_raises(HTTPError) { ask_server(env, "p") }
+    assert_equal "server answered 500: out of memory", e.message
+    assert_equal 1, server.calls.size
+  end
+
+  test "ask_server: token cap warns without -v" do
+    server = FakeServer.new([completion(nil, finish: "length", content: '{"tag": "fix", "mess')])
+    env, _, err = fake_env(server: server, base_url: "http://h/v1", model: "m")
+    e = assert_raises(GenerateError) { ask_server(env, "p") }
+    assert_equal 'server reply isn\'t json: "{\"tag\": \"fix\", \"mess"', e.message
+    assert_equal "[auto-commit server] output hit the token cap; the message may be truncated\n", err.string
+  end
+
+  test "generate_message: --base-url goes to the server, with its own diff budget" do
+    diff = diff_chunk("big.py", SERVER_MAX_DIFF_CHARS / 8) + diff_chunk("small.py", 1)
+    claude = FakeClaude.new
+    server = FakeServer.new([completion(OK)])
+    env, _, err = fake_env(claude: claude, server: server, base_url: "http://h/v1", model: "m", verbose: 1)
+    assert_equal "feat: add thing\n\nbecause", generate_message(env, ["big.py", "small.py"], diff)
+    assert_empty claude.calls
+    assert_match(/ > #{SERVER_MAX_DIFF_CHARS} -> trimmed to \d+/, err.string)
+
+    env, _, err = fake_env(server: FakeServer.new([completion(OK)]), base_url: "http://h/v1", model: "m", max_diff: 100, verbose: 1)
+    generate_message(env, ["a.py"], diff_chunk("a.py", 50))
+    assert_match(/ > 100 -> trimmed to \d+/, err.string)
   end
 
   # --- run, with fakes ---
@@ -2091,6 +2435,46 @@ if ARGV.first == "--test"
     assert_equal({ "tag" => "fix", "message" => "x" }, ask_claude(env, "p"))
   end
 
+  test "server: over real http -- paths, bearer, json both ways" do
+    with_http_stub([[200, '{"data":[{"id":"m1"},{"x":1},"junk"]}'], [200, '{"ok":true}']]) do |url, requests|
+      server = OpenAICompat.new("#{url}/", api_key: "k")
+      assert_equal ["m1"], server.models
+      assert_equal({ "ok" => true }, server.chat({ "a" => 1 }))
+      assert_match(%r{\AGET /v1/models HTTP}, requests[0][:head])
+      assert_match(%r{\APOST /v1/chat/completions HTTP}, requests[1][:head])
+      assert_match(/^authorization: Bearer k\r$/i, requests[1][:head])
+      assert_equal '{"a":1}', requests[1][:body]
+    end
+    with_http_stub([[200, "{}"]]) do |url, requests|
+      OpenAICompat.new(url, api_key: nil).chat({})
+      refute_match(/^authorization:/i, requests[0][:head])
+    end
+  end
+
+  test "server: error answers, junk, timeout, nobody listening" do
+    {
+      [500, %({"error":{"message":"bad schema\\nTraceback"}})] => "server answered 500: bad schema",
+      [401, '{"error":"no key"}'] => "server answered 401: no key",
+      [502, "<html>gateway</html>"] => "server answered 502: <html>gateway</html>",
+      [200, "not json"] => 'server answered with something other than json: "not json"',
+      [200, "[1]"] => "server answered with json that isn't an object: [1]",
+    }.each do |response, want|
+      with_http_stub([response]) do |url|
+        e = assert_raises(GenerateError) { OpenAICompat.new(url, api_key: nil).chat({}) }
+        assert_equal want, e.message
+      end
+    end
+    with_http_stub([[200, "{}", 2]]) do |url|
+      assert_quick do
+        e = assert_raises(GenerateError) { OpenAICompat.new(url, timeout: 0.2, api_key: nil).chat({}) }
+        assert_equal "server at #{url} timed out after 0.2s", e.message
+      end
+    end
+    port = TCPServer.new("127.0.0.1", 0).then { |s| s.addr[1].tap { s.close } }
+    e = assert_raises(GenerateError) { OpenAICompat.new("http://127.0.0.1:#{port}/v1", api_key: nil).models }
+    assert_match(%r{\Acan't reach http://127\.0\.0\.1:#{port}/v1: .*refused}i, e.message)
+  end
+
   # --- end to end ---
 
   test "e2e: stand-in claude, real repo, real commit" do
@@ -2109,6 +2493,24 @@ if ARGV.first == "--test"
       assert_includes argv, "none of the last 0 conventional commits here has a scope"
       assert_includes argv, "  hello.txt (added)"
       assert_includes argv, "+hello"
+    end
+  end
+
+  test "e2e: stand-in server, real repo, real commit" do
+    in_repo do
+      File.write("hello.txt", "hello\n")
+      sh("git", "add", "--", "hello.txt")
+      reply = JSON.generate(completion({ "tag" => "feat", "scope" => "", "message" => "greet the world" }))
+      with_http_stub([[200, '{"data":[{"id":"m1"}]}'], [200, reply]]) do |url, requests|
+        env = Env.new(git: Git.new, claude: FakeClaude.new, server: OpenAICompat.new(url, api_key: nil),
+                      log: Log.new(io: StringIO.new), cfg: default_cfg.merge(yes: true, base_url: url),
+                      out: StringIO.new, input: ->(_) { flunk "asked" })
+        assert_equal 0, run(env)
+        assert_equal "feat: greet the world", last_message
+        sent = JSON.parse(requests[1][:body])
+        assert_equal "m1", sent["model"]
+        assert_includes sent["messages"].last["content"], "+hello"
+      end
     end
   end
 
