@@ -23,6 +23,15 @@ strip_ansi() {
     [ "$out" = "[O47-1M]" ]
 }
 
+@test "maps sonnet 5.5 to S55" {
+    run bash -c "echo '{\"model\":{\"display_name\":\"Sonnet 5.5\"}}' | '$BADGE'"
+    out=$(printf '%s' "$output" | strip_ansi)
+    [ "$out" = "[S55]" ]
+    run bash -c "echo '{\"model\":{\"display_name\":\"Sonnet 5.5 (1M context)\"}}' | '$BADGE'"
+    out=$(printf '%s' "$output" | strip_ansi)
+    [ "$out" = "[S55-1M]" ]
+}
+
 @test "maps deepseek flash ids to aliases" {
     run bash -c "echo '{\"model\":{\"display_name\":\"deepseek-flash[1m]\"}}' | '$BADGE'"
     out=$(printf '%s' "$output" | strip_ansi)

@@ -25,6 +25,8 @@ alias_for() {
         "Sonnet 4.6")              echo "S46" ;;
         "Sonnet 4.6 (1M context)") echo "S46-1M" ;;
         "Sonnet 5")                echo "S5" ;;
+        "Sonnet 5.5")              echo "S55" ;;
+        "Sonnet 5.5 (1M context)") echo "S55-1M" ;;
         "Fable 5")                 echo "F5" ;;
         "Fable 5.1")               echo "F51" ;;
         "Fable 5.1 (1M context)")  echo "F51-1M" ;;
