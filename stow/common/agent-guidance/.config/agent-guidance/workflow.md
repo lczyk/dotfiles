@@ -19,6 +19,7 @@ three tiers, and only the middle one is a judgement call.
     - **never push** commits stay local, the user pushes. (a session launched with `push` is the exception -- see capabilities.)
 
 - **`BLOCKED:` is final** don't rephrase the command, split it up or otherwise route around the fence. report it and stop.
+- **`REWRITE:` is a redirect** the command is denied, the action isn't. run it again in the form the message names, without asking.
 - **`HINT:` is advisory** weigh it and carry on. quoted shell text can trip heuristic hints.
 - **capabilities only the user grants** the fences read `AGENT_UNFENCE` (comma-separated) from their own env at launch, e.g. `AGENT_UNFENCE=branch claude` (a fish var prefix, not `env` -- `env` skips the session-claim shims). prefixing your own command with it reaches the policy as text, not a variable -- you can't grant yourself one.
     - `branch` -- create / switch branches, `git checkout -b`, `git worktree add`. deleting, forcing or moving a branch, a forced or sweeping checkout, worktree removal and push stay blocked.
