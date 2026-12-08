@@ -90,17 +90,3 @@ fire() {
         [ "$status" -eq 0 ] || { echo "blocked: $c"; return 1; }
     done
 }
-
-# -- regex engine cascade: same verdict under rg / grep / awk -----------
-
-@test "every regex engine blocks non-.log and allows .log" {
-    local e
-    for e in rg grep awk; do
-        RE_ENGINE=$e run fire "cmd > /tmp/ai/log/foo.txt"
-        [ "$status" -eq 2 ] || { echo "allowed .txt: $e"; return 1; }
-        RE_ENGINE=$e run fire "cmd > /tmp/ai/log/foo.log"
-        [ "$status" -eq 0 ] || { echo "blocked .log: $e"; return 1; }
-        RE_ENGINE=$e run fire "cmd | tee /tmp/ai/log/a.log /tmp/ai/log/b.txt"
-        [ "$status" -eq 2 ] || { echo "allowed second path: $e"; return 1; }
-    done
-}

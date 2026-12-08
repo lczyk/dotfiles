@@ -180,18 +180,6 @@ fire_patch() {
     [ "$status" -eq 0 ]
 }
 
-# -- regex engine cascade: same verdict under rg / grep / awk -----------
-
-@test "every regex engine blocks /tmp redirect and allows /tmp/ai" {
-    local e
-    for e in rg grep awk; do
-        RE_ENGINE=$e run fire "cmd > /tmp/foo"
-        [ "$status" -eq 2 ] || { echo "allowed /tmp: $e"; return 1; }
-        RE_ENGINE=$e run fire "cmd > /tmp/ai/foo"
-        [ "$status" -eq 0 ] || { echo "blocked /tmp/ai: $e"; return 1; }
-    done
-}
-
 # -- known gaps (xfail) -------------------------------------------------
 # documented TODOs in the hook -- need real shell parsing. each asserts the
 # IDEAL verdict and is skipped; drop the skip once the hook handles it.

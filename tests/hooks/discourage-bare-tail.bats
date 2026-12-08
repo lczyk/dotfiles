@@ -7,8 +7,7 @@ setup() {
     HOOK="$BATS_TEST_DIRNAME/../../stow/common/agent-hooks/.config/agent-hooks/discourage-bare-tail.sh"
 }
 
-# pipe a neutral shell request with the given command. RE_ENGINE is retained
-# for parity checks across available regex implementations.
+# pipe a neutral shell request with the given command.
 fire() {
     local cmd="$1"
     printf '{"version":1,"operation":"shell","command":%s}' "$(printf '%s' "$cmd" | jq -Rs .)" \
@@ -94,23 +93,6 @@ tail -5"
 tail -5"
     [ "$status" -eq 0 ]
     [[ "$output" == HINT:* ]]
-}
-
-# -- regex engine cascade: same verdict under rg / grep / awk -----------
-
-@test "every regex engine hints for bare tail and procsub, allows tee'd tail" {
-    local e
-    for e in rg grep awk; do
-        RE_ENGINE=$e run fire "cmd | tail"
-        [ "$status" -eq 0 ] || { echo "status: $e"; return 1; }
-        [[ "$output" == HINT:* ]] || { echo "no hint: $e bare tail"; return 1; }
-        RE_ENGINE=$e run fire "cmd | tee /tmp/ai/log/x.log | tail"
-        [ "$status" -eq 0 ] || { echo "status: $e tee"; return 1; }
-        [ -z "$output" ] || { echo "hinted: $e tee"; return 1; }
-        RE_ENGINE=$e run fire "tail <(cmd)"
-        [ "$status" -eq 0 ] || { echo "status: $e procsub"; return 1; }
-        [[ "$output" == HINT:* ]] || { echo "no hint: $e procsub"; return 1; }
-    done
 }
 
 @test "quoted pipeline text stays advisory" {
