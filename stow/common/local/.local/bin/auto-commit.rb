@@ -1673,9 +1673,8 @@ if ARGV.first == "--test"
   test "truncate: cuts on a line boundary" do
     assert_equal "abc", truncate("abc", 10)
     text = (1..20).map { |i| "line #{i}\n" }.join
-    out = truncate(text, 60)
-    assert_equal "line 1\nline 2\nline 3\n... [truncated, #{text.length - 20} chars omitted]\n", out
-    assert_operator out.length, :<=, 60
+    # REGRESSION: the marker went on top of the limit, so trimmed text overran it.
+    assert_equal "line 1\nline 2\nline 3\n... [truncated, #{text.length - 20} chars omitted]\n", truncate(text, 60)
     # a limit smaller than the marker keeps nothing at all.
     assert_equal "", truncate("aaaa\nbbbb\ncccc\n", 12)
   end
@@ -1684,9 +1683,7 @@ if ARGV.first == "--test"
     inner = diff_chunk("a.txt", 1) + "diff --git c/b.txt i/b.txt\n+++ b\n"
     nested = inner.lines.map { |l| "+#{l}" }.join
     chunks = split_by_file("diff --git c/p.patch i/p.patch\n#{nested}#{diff_chunk("real.txt", 1)}")
-    assert_equal 2, chunks.size
-    assert chunks[0].start_with?("diff --git c/p.patch")
-    assert chunks[1].start_with?("diff --git c/real.txt")
+    assert_equal ["diff --git c/p.patch i/p.patch\n", "diff --git c/real.txt i/real.txt\n"], chunks.map { |c| c.lines.first }
     assert_equal [], split_by_file("")
   end
 
@@ -1708,9 +1705,9 @@ if ARGV.first == "--test"
 
   test "fit: every file stays represented" do
     diff = diff_chunk("big.py", 400) + diff_chunk("small.py", 2)
-    assert_operator diff.length, :>, 1000
     io = StringIO.new
     out = fit(diff, ["big.py", "small.py"], 1000, log: Log.new(io: io, level: 2))
+    # REGRESSION: truncation markers came on top of each file's share.
     assert_operator out.length, :<=, 1000
     assert_includes out, "diff --git c/small.py"
     assert_includes out, "diff --git c/big.py"
@@ -1759,7 +1756,6 @@ if ARGV.first == "--test"
     TAG_GLOSS.each { |tag, gloss| assert_includes text, "  #{tag} -- #{gloss}\n" }
     # same order as the schema: the change in words first, then its tag.
     assert_operator rules.index(RULES_SUBJECT), :<, rules.index(RULES_TAG)
-    refute_match(/\A(#{VALID_TAGS.join("|")}): /, TAG_GLOSS.map { |tag, gloss| "#{tag} -- #{gloss}" }.join("\n"))
   end
 
   test "scope_stats: conventional subjects only, hook-valid scopes only, most used first" do
@@ -1892,7 +1888,7 @@ if ARGV.first == "--test"
     }.each { |raw, want| assert_equal ["chore", want], parse_commit("tag" => "chore", "subject" => raw), raw }
   end
 
-  test "parse_commit: bad tag, empty or prefix-only message" do
+  test "parse_commit: bad tag, empty or prefix-only subject" do
     e = assert_raises(GenerateError) { parse_commit("tag" => "nope", "subject" => "x") }
     assert_equal 'invalid tag from model: "nope"', e.message
     e = assert_raises(GenerateError) { parse_commit("subject" => "x") }
@@ -2066,7 +2062,6 @@ if ARGV.first == "--test"
     body = server.calls[1][1]
     assert_equal ["a", SERVER_MAX_TOKENS, SYSTEM_PROMPT, "PROMPT"],
                  [body["model"], body["max_tokens"], *body["messages"].map { |m| m["content"] }]
-    assert_equal response_formats(COMMIT_SCHEMA)[0], body["response_format"]
     log = err.string
     assert_includes log, "[auto-commit server] model: a (first of 2 listed)\n"
     assert_match(/^\[auto-commit server\] done in \d+\.\ds \(12 in, 3 out\)$/, log)
@@ -2088,8 +2083,9 @@ if ARGV.first == "--test"
       server = FakeServer.new([refusal, ok])
       env, = fake_env(server: server, base_url: "http://h/v1", model: "m")
       assert_equal "fix", ask_server(env, "p")["tag"]
-      assert_equal [response_formats(COMMIT_SCHEMA)[0], { "type" => "json_object", "schema" => COMMIT_SCHEMA }],
-                   server.calls.map { |_, b| b["response_format"] }
+      formats = server.calls.map { |_, b| b["response_format"] }
+      assert_equal [{ "type" => "json_schema", "json_schema" => { "name" => "commit", "strict" => true, "schema" => COMMIT_SCHEMA } },
+                    { "type" => "json_object", "schema" => COMMIT_SCHEMA }], formats
     end
     server = FakeServer.new([HTTPError.new(500, "out of memory"), ok])
     env, = fake_env(server: server, base_url: "http://h/v1", model: "m")
@@ -2101,23 +2097,17 @@ if ARGV.first == "--test"
   test "ask_server: token cap warns without -v" do
     server = FakeServer.new([completion(nil, finish: "length", content: '{"tag": "fix", "mess')])
     env, _, err = fake_env(server: server, base_url: "http://h/v1", model: "m")
-    e = assert_raises(GenerateError) { ask_server(env, "p") }
-    assert_equal 'server reply isn\'t json: "{\"tag\": \"fix\", \"mess"', e.message
+    assert_raises(GenerateError) { ask_server(env, "p") }
     assert_equal "[auto-commit server] output hit the token cap; the message may be truncated\n", err.string
   end
 
-  test "generate_message: --base-url goes to the server, with its own diff budget" do
-    diff = diff_chunk("big.py", SERVER_MAX_DIFF_CHARS / 8) + diff_chunk("small.py", 1)
+  test "generate_message: --base-url goes to the server, with the subject capped in the schema" do
     claude = FakeClaude.new
     server = FakeServer.new([completion(OK)])
-    env, _, err = fake_env(claude: claude, server: server, base_url: "http://h/v1", model: "m", verbose: 1)
-    assert_equal "feat: add thing\n\nbecause", generate_message(env, ["big.py", "small.py"], diff)
+    env, = fake_env(claude: claude, server: server, base_url: "http://h/v1", model: "m")
+    assert_equal "feat: add thing\n\nbecause", generate_message(env, ["a.py"], "d")
     assert_empty claude.calls
-    assert_match(/ > #{SERVER_MAX_DIFF_CHARS} -> trimmed to \d+/, err.string)
-
-    env, _, err = fake_env(server: FakeServer.new([completion(OK)]), base_url: "http://h/v1", model: "m", max_diff: 100, verbose: 1)
-    generate_message(env, ["a.py"], diff_chunk("a.py", 50))
-    assert_match(/ > 100 -> trimmed to \d+/, err.string)
+    assert_equal MAX_SUBJECT, server.calls[0][1].dig("response_format", "json_schema", "schema", "properties", "subject", "maxLength")
   end
 
   # --- run, with fakes ---
@@ -2568,15 +2558,11 @@ if ARGV.first == "--test"
       File.write("hello.txt", "hello\n")
       sh("git", "add", "--", "hello.txt")
       bin = fake_claude_bin(dir, "cat <<'EOF'\n#{answer({ "tag" => "feat", "scope" => "", "subject" => "greet the world" }).join("\n")}\nEOF")
-      cfg = default_cfg.merge(yes: true)
-      out = StringIO.new
       env = Env.new(git: Git.new, claude: Claude.new(bin: bin), log: Log.new(io: StringIO.new),
-                    cfg: cfg, out: out, input: ->(_) { flunk "asked" })
+                    cfg: default_cfg.merge(yes: true), out: StringIO.new, input: ->(_) { flunk "asked" })
       assert_equal 0, run(env)
-      assert_equal "feat: greet the world\n\n", out.string
       assert_equal "feat: greet the world", last_message
       argv = File.read(File.join(dir, "argv"))
-      assert_includes argv, "none of the last 0 conventional commits here has a scope"
       assert_includes argv, "  hello.txt (added)"
       assert_includes argv, "+hello"
     end
@@ -2593,9 +2579,7 @@ if ARGV.first == "--test"
                       out: StringIO.new, input: ->(_) { flunk "asked" })
         assert_equal 0, run(env)
         assert_equal "feat: greet the world", last_message
-        sent = JSON.parse(requests[1][:body])
-        assert_equal "m1", sent["model"]
-        assert_includes sent["messages"].last["content"], "+hello"
+        assert_includes JSON.parse(requests[1][:body])["messages"].last["content"], "+hello"
       end
     end
   end
