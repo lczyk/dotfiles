@@ -83,6 +83,7 @@ function main() {
                 discourage-bare-tail.sh
                 enforce-log-suffix.sh
                 enforce-tmp-ai.sh
+                enforce-rm-guard.sh
             )
             ;;
         (write)

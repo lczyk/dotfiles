@@ -34,6 +34,13 @@ fire_write() {
     [[ "$(printf '%s' "$output" | jq -r '.reason')" == BLOCKED:* ]]
 }
 
+@test "routes an unguarded rm to its own policy" {
+    run fire_shell 'rm -f "$M/x"'
+    [ "$status" -eq 0 ]
+    [ "$(printf '%s' "$output" | jq -r '.policy')" = "enforce-rm-guard" ]
+    [[ "$(printf '%s' "$output" | jq -r '.reason')" == REWRITE:* ]]
+}
+
 @test "returns a structured write denial" {
     run fire_write "/tmp/note.md"
     [ "$status" -eq 0 ]
