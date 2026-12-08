@@ -46,14 +46,6 @@ write_flag() {
     [ "$out" = "[x]" ]
 }
 
-@test "[C] when plugin enabled and flag is full" {
-    write_settings <<<'{"enabledPlugins":{"caveman@caveman":true}}'
-    write_flag "full"
-    run bash -c "echo '{}' | '$BADGE'"
-    out=$(printf '%s' "$output" | strip_ansi)
-    [ "$out" = "[C]" ]
-}
-
 @test "[C] when flag is empty (defaults to full)" {
     write_settings <<<'{"enabledPlugins":{"caveman@caveman":true}}'
     write_flag ""
@@ -62,44 +54,14 @@ write_flag() {
     [ "$out" = "[C]" ]
 }
 
-@test "[c] when flag is lite" {
+@test "flag modes map to badges when the plugin is enabled" {
     write_settings <<<'{"enabledPlugins":{"caveman@caveman":true}}'
-    write_flag "lite"
-    run bash -c "echo '{}' | '$BADGE'"
-    out=$(printf '%s' "$output" | strip_ansi)
-    [ "$out" = "[c]" ]
-}
-
-@test "[C!] when flag is ultra" {
-    write_settings <<<'{"enabledPlugins":{"caveman@caveman":true}}'
-    write_flag "ultra"
-    run bash -c "echo '{}' | '$BADGE'"
-    out=$(printf '%s' "$output" | strip_ansi)
-    [ "$out" = "[C!]" ]
-}
-
-@test "[x] when flag is off" {
-    write_settings <<<'{"enabledPlugins":{"caveman@caveman":true}}'
-    write_flag "off"
-    run bash -c "echo '{}' | '$BADGE'"
-    out=$(printf '%s' "$output" | strip_ansi)
-    [ "$out" = "[x]" ]
-}
-
-@test "[Cc] when flag is commit" {
-    write_settings <<<'{"enabledPlugins":{"caveman@caveman":true}}'
-    write_flag "commit"
-    run bash -c "echo '{}' | '$BADGE'"
-    out=$(printf '%s' "$output" | strip_ansi)
-    [ "$out" = "[Cc]" ]
-}
-
-@test "[Cp] when flag is compress" {
-    write_settings <<<'{"enabledPlugins":{"caveman@caveman":true}}'
-    write_flag "compress"
-    run bash -c "echo '{}' | '$BADGE'"
-    out=$(printf '%s' "$output" | strip_ansi)
-    [ "$out" = "[Cp]" ]
+    for c in full:C lite:c ultra:C! commit:Cc compress:Cp off:x; do
+        write_flag "${c%%:*}"
+        run bash -c "echo '{}' | '$BADGE'"
+        out=$(printf '%s' "$output" | strip_ansi)
+        [ "$out" = "[${c#*:}]" ] || { echo "case: ${c%%:*}"; return 1; }
+    done
 }
 
 @test "refuses symlink flag" {
@@ -120,20 +82,15 @@ write_flag() {
     [ "$out" = "[x]" ]
 }
 
-@test "[C] with vendored hooks (no plugin entry)" {
+# REGRESSION: vendored caveman hooks with no plugin entry showed [x]
+@test "vendored hooks show the flag mode" {
     write_settings <<<'{"hooks":{"SessionStart":[{"hooks":[{"command":"node caveman-activate.js"}]}]}}'
-    write_flag "full"
-    run bash -c "echo '{}' | '$BADGE'"
-    out=$(printf '%s' "$output" | strip_ansi)
-    [ "$out" = "[C]" ]
-}
-
-@test "[c] with vendored hooks and lite mode" {
-    write_settings <<<'{"hooks":{"SessionStart":[{"hooks":[{"command":"node caveman-activate.js"}]}]}}'
-    write_flag "lite"
-    run bash -c "echo '{}' | '$BADGE'"
-    out=$(printf '%s' "$output" | strip_ansi)
-    [ "$out" = "[c]" ]
+    for c in full:C lite:c; do
+        write_flag "${c%%:*}"
+        run bash -c "echo '{}' | '$BADGE'"
+        out=$(printf '%s' "$output" | strip_ansi)
+        [ "$out" = "[${c#*:}]" ] || { echo "case: ${c%%:*}"; return 1; }
+    done
 }
 
 @test "[x] with vendored hooks but flag missing" {

@@ -26,6 +26,6 @@ EOF
     run env HOME="$BATS_TEST_TMPDIR/home" PATH="/usr/bin:/bin" "$FISH" --no-config --command \
         "mkdir -p \$HOME/.kimi-code/bin; cp $BIN/kimi \$HOME/.kimi-code/bin/kimi; $SRC; kimi --version"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"AGENT_SESSION=1"* ]]
+    [[ "$output" == *"AGENT_SESSION=1"* ]] || false
     [[ "$output" == *"argv=--version"* ]]
 }

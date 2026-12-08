@@ -54,9 +54,9 @@ last_config_call() { grep '^msg config ' "$LOG" | sed -n '$p'; }
     run "$WINCOLOR" list
     [ "$status" -eq 0 ]
     [ "${#lines[@]}" -eq 8 ]
-    [[ "$output" == *"[b]lue"*"#0072bd"* ]]
-    [[ "$output" == *"[o]range"*"#e95420"* ]]
-    [[ "$output" == *"[a]ubergine"*"#772953"* ]]
+    [[ "$output" == *"[b]lue"*"#0072bd"* ]] || false
+    [[ "$output" == *"[o]range"*"#e95420"* ]] || false
+    [[ "$output" == *"[a]ubergine"*"#772953"* ]] || false
     [[ "$output" == *"[l]ight"*"#e3e3e3"* ]]
 }
 
@@ -70,7 +70,7 @@ last_config_call() { grep '^msg config ' "$LOG" | sed -n '$p'; }
     unset ALACRITTY_WINDOW_ID
     run "$WINCOLOR" blue
     [ "$status" -eq 1 ]
-    [[ "$output" == *"not inside an alacritty window"* ]]
+    [[ "$output" == *"not inside an alacritty window"* ]] || false
     [ ! -e "$LOG" ]
 }
 
@@ -85,9 +85,9 @@ last_config_call() { grep '^msg config ' "$LOG" | sed -n '$p'; }
     run "$WINCOLOR" l
     [ "$status" -eq 0 ]
     call=$(last_config_call)
-    [[ "$call" == 'msg config -w 42 colors.primary.background="#e3e3e3" colors.primary.foreground="#3c3836" '* ]]
-    [[ "$call" == *' colors.normal.red="#cc241d" '* ]]
-    [[ "$call" == *' colors.bright.white="#282828"' ]]
+    [[ "$call" == 'msg config -w 42 colors.primary.background="#e3e3e3" colors.primary.foreground="#3c3836" '* ]] || false
+    [[ "$call" == *' colors.normal.red="#cc241d" '* ]] || false
+    [[ "$call" == *' colors.bright.white="#282828"' ]] || false
     [ "$(grep -o 'colors\.\(normal\|bright\)\.[a-z]*=' <<< "$call" | wc -l)" -eq 16 ]
     [ "$(cat "$BG")" = '#e3e3e3' ]
     run "$WINCOLOR" light
@@ -130,14 +130,14 @@ last_config_call() { grep '^msg config ' "$LOG" | sed -n '$p'; }
 @test "unknown colour fails without touching alacritty" {
     run "$WINCOLOR" mauve
     [ "$status" -eq 1 ]
-    [[ "$output" == *"unknown colour 'mauve'"* ]]
+    [[ "$output" == *"unknown colour 'mauve'"* ]] || false
     [ ! -e "$LOG" ]
 }
 
 @test "orange, yellow and cyan get the light text palette, blue does not" {
     for c in orange yellow cyan; do
         "$WINCOLOR" "$c"
-        [[ "$(last_config_call)" == *' colors.primary.foreground="#3c3836" '* ]]
+        [[ "$(last_config_call)" == *' colors.primary.foreground="#3c3836" '* ]] || false
     done
     "$WINCOLOR" blue
     [ "$(last_config_call)" = 'msg config -w 42 colors.primary.background="#0072bd"' ]
@@ -147,14 +147,14 @@ last_config_call() { grep '^msg config ' "$LOG" | sed -n '$p'; }
     unset PALETTE_LIGHT_NORMAL
     run "$WINCOLOR" light
     [ "$status" -eq 1 ]
-    [[ "$output" == *"PALETTE_LIGHT_"* ]]
+    [[ "$output" == *"PALETTE_LIGHT_"* ]] || false
     ! grep -q '^msg config ' "$LOG"
 }
 
 @test "no argument picks a random palette colour, never light" {
     for _ in $(seq 40); do
         "$WINCOLOR"
-        [[ " #0072bd #e95420 #edb120 #772953 #77ac30 #4dbeee #a2142f " == *" $(cat "$BG") "* ]]
+        [[ " #0072bd #e95420 #edb120 #772953 #77ac30 #4dbeee #a2142f " == *" $(cat "$BG") "* ]] || false
         "$WINCOLOR" off
     done
 }
@@ -191,7 +191,7 @@ last_config_call() { grep '^msg config ' "$LOG" | sed -n '$p'; }
 @test "retries after a dropped connection" {
     FAIL_TIMES=2 run "$WINCOLOR" blue
     [ "$status" -eq 0 ]
-    [[ "$output" != *"Broken pipe"* ]]
+    [[ "$output" != *"Broken pipe"* ]] || false
     [ "$(cat "$BG")" = '#0072bd' ]
     FAIL_MSG='Error: Os { code: 57, kind: NotConnected, message: "Socket is not connected" }' \
         FAIL_TIMES=4 run "$WINCOLOR" red
@@ -199,6 +199,7 @@ last_config_call() { grep '^msg config ' "$LOG" | sed -n '$p'; }
     [ "$(cat "$BG")" = '#a2142f' ]
 }
 
+# REGRESSION: a change alacritty accepted and discarded with exit 0 was never resent
 @test "resends a change alacritty silently dropped" {
     DROP_TIMES=2 run "$WINCOLOR" blue
     [ "$status" -eq 0 ]

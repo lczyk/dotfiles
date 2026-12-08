@@ -8,80 +8,49 @@ setup() {
 }
 
 # -- mode parsing -------------------------------------------------------
+# MODE is not reset by parse_args, so each alias starts from an empty MODE.
+# ARGS must stay empty, otherwise an unrecognised alias would still pass
+# through the unpack default.
 
 @test "default mode is unpack" {
     debx::parse_args
     [ "$MODE" = "unpack" ]
 }
 
-@test "install: -I" {
-    debx::parse_args -I
-    [ "$MODE" = "install" ]
+@test "install: -I, --install, I and install" {
+    local a
+    for a in -I --install I install; do
+        MODE=
+        debx::parse_args "$a"
+        [ "$MODE" = "install" ] && [ "${#ARGS[@]}" -eq 0 ] || { echo "arg: $a"; return 1; }
+    done
 }
 
-@test "install: --install" {
-    debx::parse_args --install
-    [ "$MODE" = "install" ]
+@test "download: d, D, --download and download" {
+    local a
+    for a in d D --download download; do
+        MODE=
+        debx::parse_args "$a"
+        [ "$MODE" = "download" ] && [ "${#ARGS[@]}" -eq 0 ] || { echo "arg: $a"; return 1; }
+    done
 }
 
-@test "install: I" {
-    debx::parse_args I
-    [ "$MODE" = "install" ]
+@test "info: i, --info and info" {
+    local a
+    for a in i --info info; do
+        MODE=
+        debx::parse_args "$a"
+        [ "$MODE" = "info" ] && [ "${#ARGS[@]}" -eq 0 ] || { echo "arg: $a"; return 1; }
+    done
 }
 
-@test "install: install" {
-    debx::parse_args install
-    [ "$MODE" = "install" ]
-}
-
-@test "download: d" {
-    debx::parse_args d
-    [ "$MODE" = "download" ]
-}
-
-@test "download: D" {
-    debx::parse_args D
-    [ "$MODE" = "download" ]
-}
-
-@test "download: --download" {
-    debx::parse_args --download
-    [ "$MODE" = "download" ]
-}
-
-@test "download: download" {
-    debx::parse_args download
-    [ "$MODE" = "download" ]
-}
-
-@test "info: i" {
-    debx::parse_args i
-    [ "$MODE" = "info" ]
-}
-
-@test "info: --info" {
-    debx::parse_args --info
-    [ "$MODE" = "info" ]
-}
-
-@test "info: info" {
-    debx::parse_args info
-    [ "$MODE" = "info" ]
-}
-
-@test "unpack: U" {
-    debx::parse_args U
-    [ "$MODE" = "unpack" ]
-}
-
-@test "unpack: --unpack" {
-    debx::parse_args --unpack
-    [ "$MODE" = "unpack" ]
-}
-
-@test "unpack: unpack" {
-    debx::parse_args unpack
-    [ "$MODE" = "unpack" ]
+@test "unpack: U, --unpack and unpack" {
+    local a
+    for a in U --unpack unpack; do
+        MODE=
+        debx::parse_args "$a"
+        [ "$MODE" = "unpack" ] && [ "${#ARGS[@]}" -eq 0 ] || { echo "arg: $a"; return 1; }
+    done
 }
 
 # -- flags --------------------------------------------------------------
@@ -92,24 +61,16 @@ setup() {
     [ "$FORCE" -eq 0 ]
 }
 
-@test "-f sets FORCE=1" {
-    FORCE=0
-    debx::parse_args unpack -f
-    [ "$FORCE" -eq 1 ]
-}
-
-@test "--force sets FORCE=1" {
-    FORCE=0
-    debx::parse_args unpack --force
-    [ "$FORCE" -eq 1 ]
+@test "-f and --force set FORCE=1" {
+    local a
+    for a in -f --force; do
+        FORCE=0
+        debx::parse_args unpack "$a"
+        [ "$FORCE" -eq 1 ] || { echo "arg: $a"; return 1; }
+    done
 }
 
 # -- positional capture -------------------------------------------------
-
-@test "captures single positional arg into ARGS" {
-    debx::parse_args unpack foo.deb
-    [ "${ARGS[0]}" = "foo.deb" ]
-}
 
 @test "captures positional after flag" {
     debx::parse_args unpack -f foo.deb

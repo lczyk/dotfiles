@@ -23,6 +23,7 @@ strip_ansi() {
     [ "$out" = "[O47-1M]" ]
 }
 
+# REGRESSION: Sonnet 5.5 rendered the raw display name instead of S55
 @test "maps sonnet 5.5 to S55" {
     run bash -c "echo '{\"model\":{\"display_name\":\"Sonnet 5.5\"}}' | '$BADGE'"
     out=$(printf '%s' "$output" | strip_ansi)
@@ -58,21 +59,16 @@ strip_ansi() {
     [ "$output" = $'\033[1;97;41m[F5]\033[0m' ]
 }
 
-@test "fable 5.1 aliases to F51 and is an ordinary badge" {
-    run bash -c "echo '{\"model\":{\"display_name\":\"Fable 5.1\"}}' | '$BADGE'"
-    [ "$output" = $'\033[34m[F51]\033[0m' ]
-}
-
-@test "fable 5.2 aliases to F52 and is an ordinary badge" {
-    run bash -c "echo '{\"model\":{\"display_name\":\"Fable 5.2\"}}' | '$BADGE'"
-    [ "$output" = $'\033[34m[F52]\033[0m' ]
-    run bash -c "echo '{\"model\":{\"display_name\":\"Fable 5.2 (1M context)\"}}' | '$BADGE'"
-    [ "$output" = $'\033[34m[F52-1M]\033[0m' ]
+@test "fable 5.1 and 5.2 alias to F5x and are ordinary badges" {
+    for c in "Fable 5.1:F51" "Fable 5.2:F52" "Fable 5.2 (1M context):F52-1M"; do
+        run bash -c "echo '{\"model\":{\"display_name\":\"${c%%:*}\"}}' | '$BADGE'"
+        [ "$output" = $'\033[34m['"${c#*:}"$']\033[0m' ] || { echo "case: ${c%%:*}"; return 1; }
+    done
 }
 
 @test "fable 5 badge fires on the raw model id too, 5.1 does not" {
     run bash -c "echo '{\"model\":{\"id\":\"claude-fable-5\"}}' | '$BADGE'"
-    [[ "$output" == *$'\033[1;97;41m'* ]]
+    [[ "$output" == *$'\033[1;97;41m'* ]] || return 1
     run bash -c "echo '{\"model\":{\"id\":\"claude-fable-5-1\"}}' | '$BADGE'"
     [ "$output" = $'\033[34m[claude-fable-5-1]\033[0m' ]
 }

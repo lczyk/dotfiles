@@ -50,11 +50,11 @@ fire_write() {
 @test "rejects malformed and unknown requests" {
     run "$EVALUATOR" <<<'{"version":1,"operation":"shell","command":""}'
     [ "$status" -eq 1 ]
-    [[ "$output" == *"invalid request"* ]]
+    [[ "$output" == *"invalid request"* ]] || false
 
     run "$EVALUATOR" <<<'{"version":1,"operation":"write","write_paths":[]}'
     [ "$status" -eq 1 ]
-    [[ "$output" == *"invalid request"* ]]
+    [[ "$output" == *"invalid request"* ]] || false
 
     run "$EVALUATOR" <<<'{"version":1,"operation":"launch"}'
     [ "$status" -eq 1 ]

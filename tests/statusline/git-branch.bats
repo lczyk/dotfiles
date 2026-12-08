@@ -55,12 +55,6 @@ strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
     [ "${#inside}" -eq 40 ]
 }
 
-@test "no dirty marker when worktree clean" {
-    run bash -c "echo '{\"cwd\":\"$REPO\"}' | '$BADGE'"
-    out=$(printf '%s' "$output" | strip_ansi)
-    [ "$out" = "[repo/mybranch]" ]
-}
-
 @test "shows (N) for unstaged modifications" {
     echo change > "$REPO/.gitkeep"
     echo new > "$REPO/newfile"

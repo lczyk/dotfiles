@@ -104,7 +104,7 @@ flag() {
 @test "an ordinary turn re-emits the reinforcement while active" {
     fire "/caveman ultra" >/dev/null
     run fire "what does this function do?"
-    [ "$(printf '%s' "$output" | jq -r '.hookSpecificOutput.additionalContext')" != "null" ]
+    [[ "$(printf '%s' "$output" | jq -r '.hookSpecificOutput.additionalContext')" == "caveman mode active (ultra)."* ]]
 }
 
 @test "no reinforcement when no mode is active" {
@@ -126,18 +126,14 @@ flag() {
     [ "$(flag)" = "full" ]
 }
 
-@test "resume preserves a mode chosen mid-session" {
-    activate startup >/dev/null
-    fire "/caveman ultra" >/dev/null
-    activate resume >/dev/null
-    [ "$(flag)" = "ultra" ]
-}
-
-@test "compaction preserves a mode chosen mid-session" {
-    activate startup >/dev/null
-    fire "/caveman lite" >/dev/null
-    activate compact >/dev/null
-    [ "$(flag)" = "lite" ]
+@test "resume and compaction preserve a mode chosen mid-session" {
+    for case in "resume ultra" "compact lite"; do
+        read -r source level <<<"$case"
+        activate startup >/dev/null
+        fire "/caveman $level" >/dev/null
+        activate "$source" >/dev/null
+        [ "$(flag)" = "$level" ] || { echo "case: $case"; false; }
+    done
 }
 
 @test "clear preserves a mid-session deactivation" {

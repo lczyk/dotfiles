@@ -17,10 +17,6 @@ setup() {
 }
 
 @test "no badge emits 256-colour or truecolor sequences" {
-    ! grep -rE '38;5|38;2|48;5|48;2' "$BADGE_DIR"
-}
-
-@test "fable 5 badge is bold bright-white on palette red" {
-    run bash -c "echo '{\"model\":{\"display_name\":\"Fable 5\"}}' | '$BADGE_DIR/20-model.sh'"
-    [ "$output" = $'\033[1;97;41m[F5]\033[0m' ]
+    run grep -rE '38;5|38;2|48;5|48;2' "$BADGE_DIR"
+    [ "$status" -eq 1 ]
 }

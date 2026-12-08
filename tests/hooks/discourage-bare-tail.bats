@@ -17,132 +17,79 @@ fire() {
 
 # -- hints: bare pipe to tail / head ----------------------------------
 
-@test "hints for bare | tail" {
-    run fire "cat big.log | tail"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
-}
-
-@test "hints for bare | tail -50" {
-    run fire "cat big.log | tail -50"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
-}
-
-@test "hints for bare | head" {
-    run fire "grep foo big.log | head -20"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
-}
-
-@test "hints for | tail with no space before flag" {
-    run fire "cmd |tail"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
+@test "hints for bare | tail and | head, with or without a space" {
+    local c
+    for c in "cat big.log | tail" "cat big.log | tail -50" "grep foo big.log | head -20" "cmd |tail"; do
+        run fire "$c"
+        [ "$status" -eq 0 ] || { echo "status: $c"; return 1; }
+        [[ "$output" == HINT:* ]] || { echo "no hint: $c"; return 1; }
+    done
 }
 
 # -- hints: process-substitution forms --------------------------------
 
-@test "hints for tail <(...)" {
-    run fire "tail <(cmd)"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
-}
-
-@test "hints for head <(...)" {
-    run fire "head -5 <(cmd)"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
+@test "hints for tail and head <(...)" {
+    local c
+    for c in "tail <(cmd)" "head -5 <(cmd)"; do
+        run fire "$c"
+        [ "$status" -eq 0 ] || { echo "status: $c"; return 1; }
+        [[ "$output" == HINT:* ]] || { echo "no hint: $c"; return 1; }
+    done
 }
 
 # -- allowed: tee'd into the log dir ------------------------------------
 
-@test "allows tee to log dir then tail" {
-    run fire "cmd 2>&1 | tee /tmp/ai/log/x.log | tail -50"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "allows tee -a (append) to log dir then tail" {
-    run fire "cmd 2>&1 | tee -a /tmp/ai/log/x.log | tail"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "allows tee to quoted log path then tail" {
-    run fire "cmd | tee \"/tmp/ai/log/x.log\" | tail -20"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "allows multi-file tee where log dir is not first then head" {
-    run fire "cmd | tee out.txt /tmp/ai/log/x.log | head"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
+@test "allows tee to log dir then tail or head, any tee form" {
+    local c
+    for c in "cmd 2>&1 | tee /tmp/ai/log/x.log | tail -50" "cmd 2>&1 | tee -a /tmp/ai/log/x.log | tail" \
+        "cmd | tee \"/tmp/ai/log/x.log\" | tail -20" "cmd | tee out.txt /tmp/ai/log/x.log | head"; do
+        run fire "$c"
+        [ "$status" -eq 0 ] || { echo "status: $c"; return 1; }
+        [ -z "$output" ] || { echo "hinted: $c"; return 1; }
+    done
 }
 
 # -- allowed: no tail / head at all -------------------------------------
 
-@test "allows plain command" {
-    run fire "ls -la"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "allows tail as a substring of another word" {
-    run fire "cat detail.txt"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "allows heading as a substring of another word" {
-    run fire "echo heading | cat"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
+@test "allows commands with no tail or head, including substrings of them" {
+    local c
+    for c in "ls -la" "cat detail.txt" "echo heading | cat"; do
+        run fire "$c"
+        [ "$status" -eq 0 ] || { echo "status: $c"; return 1; }
+        [ -z "$output" ] || { echo "hinted: $c"; return 1; }
+    done
 }
 
 # -- the tee must be in the SAME pipeline as the tail --------------------
 
-@test "hints for a second, un-tee'd pipeline after && " {
-    run fire "cmd | tee /tmp/ai/log/x.log | tail -5 && other | tail -5"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
+@test "hints for a second, un-tee'd pipeline after && ; or ||" {
+    local c
+    for c in "cmd | tee /tmp/ai/log/x.log | tail -5 && other | tail -5" \
+        "cmd | tee /tmp/ai/log/x.log | tail -5; other | head -5" \
+        "cmd | tee /tmp/ai/log/x.log | tail -5 || other | tail -5"; do
+        run fire "$c"
+        [ "$status" -eq 0 ] || { echo "status: $c"; return 1; }
+        [[ "$output" == HINT:* ]] || { echo "no hint: $c"; return 1; }
+    done
 }
 
-@test "hints for a second, un-tee'd pipeline after ;" {
-    run fire "cmd | tee /tmp/ai/log/x.log | tail -5; other | head -5"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
-}
-
-@test "hints for a second, un-tee'd pipeline after ||" {
-    run fire "cmd | tee /tmp/ai/log/x.log | tail -5 || other | tail -5"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
-}
-
-@test "allows chained pipelines when each tees" {
-    run fire "cmd | tee /tmp/ai/log/a.log | tail -5 && other | tee /tmp/ai/log/b.log | tail -5"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "allows a tee'd pipeline chained with a plain command" {
-    run fire "cmd | tee /tmp/ai/log/x.log | tail -5 && echo done"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
+@test "allows chained pipelines when each tees, or chained with a plain command" {
+    local c
+    for c in "cmd | tee /tmp/ai/log/a.log | tail -5 && other | tee /tmp/ai/log/b.log | tail -5" \
+        "cmd | tee /tmp/ai/log/x.log | tail -5 && echo done"; do
+        run fire "$c"
+        [ "$status" -eq 0 ] || { echo "status: $c"; return 1; }
+        [ -z "$output" ] || { echo "hinted: $c"; return 1; }
+    done
 }
 
 # -- wrapped lines must not open a hole ---------------------------------
 
-@test "hints for a pipe to tail split across lines" {
+@test "hints for a pipe to tail split across lines, plain or line-continued" {
     run fire "cmd |
 tail -5"
     [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
-}
-
-@test "hints for a line-continued pipe to tail" {
+    [[ "$output" == HINT:* ]] || false
     run fire "cmd | \\
 tail -5"
     [ "$status" -eq 0 ]
@@ -151,37 +98,19 @@ tail -5"
 
 # -- regex engine cascade: same verdict under rg / grep / awk -----------
 
-@test "rg engine: hints for bare tail, allows tee'd tail" {
-    RE_ENGINE=rg run fire "cmd | tail"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
-    RE_ENGINE=rg run fire "cmd | tee /tmp/ai/log/x.log | tail"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "grep engine: hints for bare tail, allows tee'd tail" {
-    RE_ENGINE=grep run fire "cmd | tail"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
-    RE_ENGINE=grep run fire "cmd | tee /tmp/ai/log/x.log | tail"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "awk engine: hints for bare tail, allows tee'd tail" {
-    RE_ENGINE=awk run fire "cmd | tail"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
-    RE_ENGINE=awk run fire "cmd | tee /tmp/ai/log/x.log | tail"
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-}
-
-@test "awk engine: hints for procsub tail" {
-    RE_ENGINE=awk run fire "tail <(cmd)"
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
+@test "every regex engine hints for bare tail and procsub, allows tee'd tail" {
+    local e
+    for e in rg grep awk; do
+        RE_ENGINE=$e run fire "cmd | tail"
+        [ "$status" -eq 0 ] || { echo "status: $e"; return 1; }
+        [[ "$output" == HINT:* ]] || { echo "no hint: $e bare tail"; return 1; }
+        RE_ENGINE=$e run fire "cmd | tee /tmp/ai/log/x.log | tail"
+        [ "$status" -eq 0 ] || { echo "status: $e tee"; return 1; }
+        [ -z "$output" ] || { echo "hinted: $e tee"; return 1; }
+        RE_ENGINE=$e run fire "tail <(cmd)"
+        [ "$status" -eq 0 ] || { echo "status: $e procsub"; return 1; }
+        [[ "$output" == HINT:* ]] || { echo "no hint: $e procsub"; return 1; }
+    done
 }
 
 @test "quoted pipeline text stays advisory" {

@@ -29,13 +29,13 @@ enabled = false
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *'sandbox_mode = "workspace-write"'* ]]
-    [[ "$output" == *'[tui]'* ]]
-    [[ "$output" == *'status_line = ["model"]'* ]]
-    [[ "$output" == *'[feedback]'* ]]
-    [[ "$output" != *'[projects.'* ]]
-    [[ "$output" != *'[tui.model_availability_nux]'* ]]
-    [[ "$output" != *'[hooks.state'* ]]
+    [[ "$output" == *'sandbox_mode = "workspace-write"'* ]] || false
+    [[ "$output" == *'[tui]'* ]] || false
+    [[ "$output" == *'status_line = ["model"]'* ]] || false
+    [[ "$output" == *'[feedback]'* ]] || false
+    [[ "$output" != *'[projects.'* ]] || false
+    [[ "$output" != *'[tui.model_availability_nux]'* ]] || false
+    [[ "$output" != *'[hooks.state'* ]] || false
     [[ "$output" != *'trusted_hash'* ]]
 }
 
@@ -50,9 +50,9 @@ status_line = ["model"]
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" != *'model = '* ]]
-    [[ "$output" != *'model_reasoning_effort'* ]]
-    [[ "$output" == *'sandbox_mode = "workspace-write"'* ]]
+    [[ "$output" != *'model = '* ]] || false
+    [[ "$output" != *'model_reasoning_effort'* ]] || false
+    [[ "$output" == *'sandbox_mode = "workspace-write"'* ]] || false
     [[ "$output" == *'[tui]'* ]]
 }
 
@@ -65,8 +65,8 @@ model = "gpt-5.5"
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *'[profiles.review]'* ]]
-    [[ "$output" == *'model = "gpt-5.5"'* ]]
+    [[ "$output" == *'[profiles.review]'* ]] || false
+    [[ "$output" == *'model = "gpt-5.5"'* ]] || false
     [[ "$output" != *'gpt-5.6-sol'* ]]
 }
 
@@ -93,8 +93,8 @@ tui_model_availability_nux = "keep"
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" == *'projects = "keep"'* ]]
-    [[ "$output" == *'hooks_state = "keep"'* ]]
+    [[ "$output" == *'projects = "keep"'* ]] || false
+    [[ "$output" == *'hooks_state = "keep"'* ]] || false
     [[ "$output" == *'tui_model_availability_nux = "keep"'* ]]
 }
 

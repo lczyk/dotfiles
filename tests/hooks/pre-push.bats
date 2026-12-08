@@ -29,39 +29,20 @@ Z=0000000000000000000000000000000000000000
 
 # -- agent block --
 
-@test "blocks push under CLAUDECODE=1" {
-    CLAUDECODE=1 run "$HOOK"
-    [ "$status" -ne 0 ]
+@test "blocks push under each agent marker" {
+    for m in CLAUDECODE=1 AGENT_SESSION=1 COPILOT_CLI=1 OPENCODE_PID=4242; do
+        run env "$m" "$HOOK" </dev/null
+        [ "$status" -ne 0 ] || { echo "marker: $m"; return 1; }
+    done
 }
 
-@test "blocks push under AGENT_SESSION" {
-    AGENT_SESSION=1 run "$HOOK"
-    [ "$status" -ne 0 ]
-}
-
-@test "blocks push under COPILOT_CLI" {
-    COPILOT_CLI=1 run "$HOOK"
-    [ "$status" -ne 0 ]
-}
-
-@test "blocks push under OPENCODE_PID" {
-    OPENCODE_PID=4242 run "$HOOK"
-    [ "$status" -ne 0 ]
-}
-
-@test "passes when CLAUDECODE unset and no input" {
+@test "passes with no input when CLAUDECODE is unset, empty or another value" {
     run "$HOOK" </dev/null
-    [ "$status" -eq 0 ]
-}
-
-@test "passes when CLAUDECODE is empty" {
-    CLAUDECODE="" run "$HOOK" </dev/null
-    [ "$status" -eq 0 ]
-}
-
-@test "passes when CLAUDECODE is some other value" {
-    CLAUDECODE=0 run "$HOOK" </dev/null
-    [ "$status" -eq 0 ]
+    [ "$status" -eq 0 ] || { echo "case: unset"; return 1; }
+    for v in "" 0; do
+        run env CLAUDECODE="$v" "$HOOK" </dev/null
+        [ "$status" -eq 0 ] || { echo "case: CLAUDECODE=$v"; return 1; }
+    done
 }
 
 # -- protected-branch ff guard --
@@ -72,28 +53,12 @@ Z=0000000000000000000000000000000000000000
     [ "$status" -eq 0 ]
 }
 
-@test "non-ff push to main rejected" {
+@test "non-ff push to a protected branch rejected" {
     fake_git 1
-    run bash -c "echo 'refs/heads/main abc refs/heads/main def' | '$HOOK' origin git@x"
-    [ "$status" -ne 0 ]
-}
-
-@test "non-ff push to master rejected" {
-    fake_git 1
-    run bash -c "echo 'refs/heads/master abc refs/heads/master def' | '$HOOK' origin git@x"
-    [ "$status" -ne 0 ]
-}
-
-@test "non-ff push to trunk rejected" {
-    fake_git 1
-    run bash -c "echo 'refs/heads/trunk abc refs/heads/trunk def' | '$HOOK' origin git@x"
-    [ "$status" -ne 0 ]
-}
-
-@test "non-ff push to release/1.2 rejected" {
-    fake_git 1
-    run bash -c "echo 'refs/heads/release/1.2 abc refs/heads/release/1.2 def' | '$HOOK' origin git@x"
-    [ "$status" -ne 0 ]
+    for b in main master trunk release/1.2; do
+        run bash -c "echo 'refs/heads/$b abc refs/heads/$b def' | '$HOOK' origin git@x"
+        [ "$status" -ne 0 ] || { echo "branch: $b"; return 1; }
+    done
 }
 
 @test "non-ff push to feature branch allowed" {
@@ -130,16 +95,20 @@ Z=0000000000000000000000000000000000000000
 # AGENT_UNFENCE=push lifts the outright agent reject. every ref then gets the
 # protected-branch rules, whatever the branch, plus no tags.
 
-@test "push: agent ff push to a feature branch passes" {
+@test "push: capability lifts the block under every agent marker" {
     fake_git 0
-    AGENT_UNFENCE=push CLAUDECODE=1 run bash -c "echo 'refs/heads/feature abc refs/heads/feature def' | '$HOOK' origin git@x"
-    [ "$status" -eq 0 ]
+    for m in CLAUDECODE=1 AGENT_SESSION=1 COPILOT_CLI=1 OPENCODE_PID=4242; do
+        run env AGENT_UNFENCE=push "$m" bash -c "echo 'refs/heads/feature abc refs/heads/feature def' | '$HOOK' origin git@x"
+        [ "$status" -eq 0 ] || { echo "marker: $m"; return 1; }
+    done
 }
 
-@test "push: agent ff push to main passes" {
+@test "push: agent ff push to a feature branch or main passes" {
     fake_git 0
-    AGENT_UNFENCE=push CLAUDECODE=1 run bash -c "echo 'refs/heads/main abc refs/heads/main def' | '$HOOK' origin git@x"
-    [ "$status" -eq 0 ]
+    for b in feature main; do
+        run env AGENT_UNFENCE=push CLAUDECODE=1 bash -c "echo 'refs/heads/$b abc refs/heads/$b def' | '$HOOK' origin git@x"
+        [ "$status" -eq 0 ] || { echo "branch: $b"; return 1; }
+    done
 }
 
 @test "push: agent push of a new branch passes" {
@@ -153,38 +122,22 @@ Z=0000000000000000000000000000000000000000
     [ "$status" -eq 0 ]
 }
 
-@test "push: lifts under AGENT_SESSION and OPENCODE_PID too" {
-    fake_git 0
-    AGENT_UNFENCE=push AGENT_SESSION=1 run bash -c "echo 'refs/heads/feature abc refs/heads/feature def' | '$HOOK' origin git@x"
-    [ "$status" -eq 0 ]
-    AGENT_UNFENCE=push OPENCODE_PID=4242 run bash -c "echo 'refs/heads/feature abc refs/heads/feature def' | '$HOOK' origin git@x"
-    [ "$status" -eq 0 ]
-}
-
-@test "push: agent non-ff push to a feature branch rejected" {
+@test "push: agent non-ff push to feature or main rejected" {
     fake_git 1
-    AGENT_UNFENCE=push CLAUDECODE=1 run bash -c "echo 'refs/heads/feature abc refs/heads/feature def' | '$HOOK' origin git@x"
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"non-fast-forward"* ]]
+    for b in feature main; do
+        run env AGENT_UNFENCE=push CLAUDECODE=1 bash -c "echo 'refs/heads/$b abc refs/heads/$b def' | '$HOOK' origin git@x"
+        [ "$status" -ne 0 ] || { echo "branch: $b"; return 1; }
+        [[ "$output" == *"non-fast-forward"* ]] || { echo "branch: $b"; return 1; }
+    done
 }
 
-@test "push: agent non-ff push to main rejected" {
-    fake_git 1
-    AGENT_UNFENCE=push CLAUDECODE=1 run bash -c "echo 'refs/heads/main abc refs/heads/main def' | '$HOOK' origin git@x"
-    [ "$status" -ne 0 ]
-}
-
-@test "push: agent delete of a feature branch rejected" {
+@test "push: agent delete of feature or main rejected" {
     fake_git 0
-    AGENT_UNFENCE=push CLAUDECODE=1 run bash -c "echo 'refs/heads/feature $Z refs/heads/feature def' | '$HOOK' origin git@x"
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"delete"* ]]
-}
-
-@test "push: agent delete of main rejected" {
-    fake_git 0
-    AGENT_UNFENCE=push CLAUDECODE=1 run bash -c "echo 'refs/heads/main $Z refs/heads/main def' | '$HOOK' origin git@x"
-    [ "$status" -ne 0 ]
+    for b in feature main; do
+        run env AGENT_UNFENCE=push CLAUDECODE=1 bash -c "echo 'refs/heads/$b $Z refs/heads/$b def' | '$HOOK' origin git@x"
+        [ "$status" -ne 0 ] || { echo "branch: $b"; return 1; }
+        [[ "$output" == *"delete"* ]] || { echo "branch: $b"; return 1; }
+    done
 }
 
 @test "push: agent tag push rejected, with the follow-tags hint" {
@@ -201,16 +154,12 @@ Z=0000000000000000000000000000000000000000
     [[ "$output" == *"--force"* ]]
 }
 
-@test "push: one bad ref rejects the whole agent push" {
+@test "push: one bad ref in a multi-ref push rejects the whole push" {
     fake_git 0
-    AGENT_UNFENCE=push CLAUDECODE=1 run bash -c "printf 'refs/heads/a abc refs/heads/a def\nrefs/heads/b $Z refs/heads/b def\n' | '$HOOK' origin git@x"
-    [ "$status" -ne 0 ]
-}
-
-@test "push: a tag dragged along by follow-tags rejects the whole agent push" {
-    fake_git 0
-    AGENT_UNFENCE=push CLAUDECODE=1 run bash -c "printf 'refs/heads/a abc refs/heads/a def\nrefs/tags/v1 abc refs/tags/v1 $Z\n' | '$HOOK' origin git@x"
-    [ "$status" -ne 0 ]
+    for bad in "refs/heads/b $Z refs/heads/b def" "refs/tags/v1 abc refs/tags/v1 $Z"; do
+        run env AGENT_UNFENCE=push CLAUDECODE=1 bash -c "printf '%s\n' 'refs/heads/a abc refs/heads/a def' '$bad' | '$HOOK' origin git@x"
+        [ "$status" -ne 0 ] || { echo "bad ref: $bad"; return 1; }
+    done
 }
 
 @test "push: composes with other capabilities" {
@@ -219,28 +168,11 @@ Z=0000000000000000000000000000000000000000
     [ "$status" -eq 0 ]
 }
 
-@test "pr alone does not lift the agent push block" {
-    AGENT_UNFENCE=pr CLAUDECODE=1 run "$HOOK" origin git@x </dev/null
-    [ "$status" -ne 0 ]
-}
-
-@test "an unrelated capability does not lift the agent push block" {
-    AGENT_UNFENCE=meta CLAUDECODE=1 run "$HOOK" origin git@x </dev/null
-    [ "$status" -ne 0 ]
-    AGENT_UNFENCE=branch,history,remote CLAUDECODE=1 run "$HOOK" origin git@x </dev/null
-    [ "$status" -ne 0 ]
-}
-
-@test "an empty AGENT_UNFENCE does not lift the agent push block" {
-    AGENT_UNFENCE= CLAUDECODE=1 run "$HOOK" origin git@x </dev/null
-    [ "$status" -ne 0 ]
-}
-
-@test "a substring of a capability name does not lift the agent push block" {
-    AGENT_UNFENCE=pushy CLAUDECODE=1 run "$HOOK" origin git@x </dev/null
-    [ "$status" -ne 0 ]
-    AGENT_UNFENCE=nopush CLAUDECODE=1 run "$HOOK" origin git@x </dev/null
-    [ "$status" -ne 0 ]
+@test "pr, meta and lookalike values do not lift the agent push block" {
+    for v in pr meta branch,history,remote '' pushy nopush; do
+        run env "AGENT_UNFENCE=$v" CLAUDECODE=1 "$HOOK" origin git@x </dev/null
+        [ "$status" -ne 0 ] || { echo "AGENT_UNFENCE=$v"; return 1; }
+    done
 }
 
 @test "the agent push block names the capability" {

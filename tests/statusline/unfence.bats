@@ -16,10 +16,12 @@ fire() { printf '{}' | "$BADGE"; }
     [ "$output" = "[u]" ]
 }
 
-@test "[u] plain when AGENT_UNFENCE is empty" {
-    AGENT_UNFENCE= run fire
-    [ "$status" -eq 0 ]
-    [ "$output" = "[u]" ]
+@test "[u] plain when AGENT_UNFENCE is empty or only separators" {
+    for v in '' ',,,'; do
+        AGENT_UNFENCE=$v run fire
+        [ "$status" -eq 0 ] || { echo "case: '$v'"; return 1; }
+        [ "$output" = "[u]" ] || { echo "case: '$v'"; return 1; }
+    done
 }
 
 @test "shows a single capability" {
@@ -27,12 +29,6 @@ fire() { printf '{}' | "$BADGE"; }
     [ "$status" -eq 0 ]
     out=$(printf '%s' "$output" | strip_ansi)
     [ "$out" = "[U:branch]" ]
-}
-
-@test "shows multiple capabilities" {
-    AGENT_UNFENCE=branch,meta run fire
-    out=$(printf '%s' "$output" | strip_ansi)
-    [ "$out" = "[U:branch,meta]" ]
 }
 
 @test "drops tokens no capability check can match" {
@@ -44,12 +40,6 @@ fire() { printf '{}' | "$BADGE"; }
 @test "a spaced token is not shown: the fences don't honour it either" {
     AGENT_UNFENCE='branch, meta' run fire
     [ "$output" = $'\033[91m[U:branch]\033[0m' ]
-}
-
-@test "[u] plain when the value is only separators" {
-    AGENT_UNFENCE=',,,' run fire
-    [ "$status" -eq 0 ]
-    [ "$output" = "[u]" ]
 }
 
 @test "squeezes and trims stray commas" {
@@ -92,9 +82,4 @@ fire() { printf '{}' | "$BADGE"; }
 @test "non-meta capabilities keep the bright red badge" {
     AGENT_UNFENCE=branch,push run fire
     [ "$output" = $'\033[91m[U:branch,push]\033[0m' ]
-}
-
-@test "metadata-looking token does not count as meta" {
-    AGENT_UNFENCE=metal run fire
-    [ "$output" = $'\033[91m[U:metal]\033[0m' ]
 }

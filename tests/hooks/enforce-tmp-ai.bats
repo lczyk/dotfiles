@@ -38,80 +38,15 @@ fire_patch() {
 
 # -- Bash: blocked redirects outside /tmp/ai ------------------------
 
-@test "blocks > redirect to /tmp" {
-    run fire "cmd > /tmp/foo.sh"
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks >> append to /tmp" {
-    run fire "cmd >> /tmp/foo"
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks glued >/tmp redirect (no space)" {
-    run fire "cmd >/tmp/foo.txt"
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks fd redirect 2>/tmp" {
-    run fire "cmd 2>/tmp/err.log"
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks tee to /tmp" {
-    run fire "cmd | tee /tmp/out.txt"
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks heredoc redirect to /tmp" {
-    run fire "cat > /tmp/script.sh <<'EOF'"
-    [ "$status" -eq 2 ]
-}
-
-# -- Bash: allowed under /tmp/ai ------------------------------------
-
-@test "allows > redirect under /tmp/ai" {
-    run fire "cmd > /tmp/ai/foo.sh"
-    [ "$status" -eq 0 ]
-}
-
-@test "allows tee under /tmp/ai/log" {
-    run fire "cmd 2>&1 | tee /tmp/ai/log/x.log | tail -5"
-    [ "$status" -eq 0 ]
-}
-
-# -- Bash: reads and non-/tmp writes are fine ---------------------------
-
-@test "allows reading an existing /tmp file" {
-    run fire "cat /tmp/some-other-tool-output"
-    [ "$status" -eq 0 ]
-}
-
-@test "allows redirect outside /tmp entirely" {
-    run fire "cmd > /var/tmp/foo"
-    [ "$status" -eq 0 ]
-}
-
-@test "allows plain command" {
-    run fire "ls -la /tmp"
-    [ "$status" -eq 0 ]
-}
-
-# -- Bash: quoted and wrapped redirect targets --------------------------
-
-@test "blocks double-quoted redirect target" {
-    run fire "cmd > \"/tmp/out.txt\""
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks single-quoted redirect target" {
-    run fire "cmd > '/tmp/out.txt'"
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks quoted tee target" {
-    run fire "cmd | tee \"/tmp/out.txt\""
-    [ "$status" -eq 2 ]
+@test "blocks redirects and tee into /tmp: plain, glued, fd, quoted, heredoc" {
+    local c
+    for c in "cmd > /tmp/foo.sh" "cmd >> /tmp/foo" "cmd >/tmp/foo.txt" "cmd 2>/tmp/err.log" \
+        "cmd | tee /tmp/out.txt" "cat > /tmp/script.sh <<'EOF'" \
+        "cmd > \"/tmp/out.txt\"" "cmd > '/tmp/out.txt'" "cmd | tee \"/tmp/out.txt\"" \
+        "cmd > \"/tmp/ai/../out.txt\"" "cmd > /tmp/ai/../out.txt"; do
+        run fire "$c"
+        [ "$status" -eq 2 ] || { echo "allowed: $c"; return 1; }
+    done
 }
 
 @test "blocks a line-continued redirect" {
@@ -120,59 +55,42 @@ fire_patch() {
     [ "$status" -eq 2 ]
 }
 
-@test "allows a quoted target under /tmp/ai" {
-    run fire "cmd > \"/tmp/ai/out.txt\""
-    [ "$status" -eq 0 ]
+# -- Bash: allowed under /tmp/ai ------------------------------------
+
+@test "allows redirects, tee, quoted targets and touch or mkdir under /tmp/ai" {
+    local c
+    for c in "cmd > /tmp/ai/foo.sh" "cmd 2>&1 | tee /tmp/ai/log/x.log | tail -5" \
+        "cmd > \"/tmp/ai/out.txt\"" "touch /tmp/ai/out.txt" "mkdir -p /tmp/ai/log"; do
+        run fire "$c"
+        [ "$status" -eq 0 ] || { echo "blocked: $c"; return 1; }
+    done
+}
+
+# -- Bash: reads and non-/tmp writes are fine ---------------------------
+
+@test "allows reads of /tmp, writes outside /tmp, and project copies or curl" {
+    local c
+    for c in "cat /tmp/some-other-tool-output" "cmd > /var/tmp/foo" "ls -la /tmp" \
+        "cp /tmp/some-existing.txt ./notes.md" "cp a.md b.md" "curl -o page.html https://example.com"; do
+        run fire "$c"
+        [ "$status" -eq 0 ] || { echo "blocked: $c"; return 1; }
+    done
 }
 
 # -- Bash: other commands that create files -----------------------------
 
-@test "blocks touch under /tmp" {
-    run fire "touch /tmp/out.txt"
-    [ "$status" -eq 2 ]
+@test "blocks touch, mkdir, cp, mv, curl -o, dd of=, tar -C into /tmp" {
+    local c
+    for c in "touch /tmp/out.txt" "mkdir -p /tmp/scratch" "cp notes.md /tmp/out.md" \
+        "mv notes.md /tmp/out.md" "curl -o /tmp/page.html https://example.com" \
+        "dd if=/dev/zero of=/tmp/blob bs=1k count=1" "tar -xf pkg.tar -C /tmp" \
+        "mkdir \"/tmp/x\""; do
+        run fire "$c"
+        [ "$status" -eq 2 ] || { echo "allowed: $c"; return 1; }
+    done
 }
 
-@test "blocks mkdir under /tmp" {
-    run fire "mkdir -p /tmp/scratch"
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks cp destination under /tmp" {
-    run fire "cp notes.md /tmp/out.md"
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks mv destination under /tmp" {
-    run fire "mv notes.md /tmp/out.md"
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks curl -o under /tmp" {
-    run fire "curl -o /tmp/page.html https://example.com"
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks dd of= under /tmp" {
-    run fire "dd if=/dev/zero of=/tmp/blob bs=1k count=1"
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks tar -C extraction into /tmp" {
-    run fire "tar -xf pkg.tar -C /tmp"
-    [ "$status" -eq 2 ]
-}
-
-@test "allows touch under /tmp/ai" {
-    run fire "touch /tmp/ai/out.txt"
-    [ "$status" -eq 0 ]
-}
-
-@test "allows mkdir of the ai log dir" {
-    run fire "mkdir -p /tmp/ai/log"
-    [ "$status" -eq 0 ]
-}
-
-@test "allows a relative path with a tmp dir in it" {
+@test "allows relative paths with a tmp dir in them" {
     run fire "mkdir -p build/tmp/cache"
     [ "$status" -eq 0 ]
     run fire "touch ./vendor/tmp/stamp"
@@ -187,118 +105,74 @@ fire_patch() {
     done
 }
 
-@test "blocks a quoted mkdir under /tmp" {
-    run fire "mkdir \"/tmp/x\""
-    [ "$status" -eq 2 ]
-}
-
-@test "allows copying out of /tmp into the project" {
-    run fire "cp /tmp/some-existing.txt ./notes.md"
-    [ "$status" -eq 0 ]
-}
-
-@test "allows cp between project paths" {
-    run fire "cp a.md b.md"
-    [ "$status" -eq 0 ]
-}
-
-@test "allows curl -o into the project" {
-    run fire "curl -o page.html https://example.com"
-    [ "$status" -eq 0 ]
-}
-
-@test "blocks a .. traversal back out of /tmp/ai" {
-    run fire "cmd > /tmp/ai/../out.txt"
-    [ "$status" -eq 2 ]
-}
-
-@test "blocks a .. traversal in a write path" {
+@test "blocks a .. traversal back out of /tmp/ai in a write path" {
     run fire_write "/tmp/ai/log/../../out.txt"
     [ "$status" -eq 2 ]
 }
 
 # -- Bash: mktemp must target /tmp/ai -------------------------------
 
-@test "blocks bare mktemp" {
-    run fire "f=\$(mktemp)"
-    [ "$status" -eq 2 ]
+@test "blocks mktemp without -p /tmp/ai" {
+    local c
+    for c in "f=\$(mktemp)" "mktemp -p /tmp"; do
+        run fire "$c"
+        [ "$status" -eq 2 ] || { echo "allowed: $c"; return 1; }
+    done
 }
 
-@test "blocks mktemp -p /tmp (not claude)" {
-    run fire "mktemp -p /tmp"
-    [ "$status" -eq 2 ]
-}
-
-@test "allows mktemp -p /tmp/ai" {
-    run fire "f=\$(mktemp -p /tmp/ai)"
-    [ "$status" -eq 0 ]
-}
-
-@test "allows mktemp --tmpdir=/tmp/ai" {
-    run fire "mktemp --tmpdir=/tmp/ai scratch.XXXX"
-    [ "$status" -eq 0 ]
+@test "allows mktemp -p /tmp/ai and --tmpdir=/tmp/ai" {
+    local c
+    for c in "f=\$(mktemp -p /tmp/ai)" "mktemp --tmpdir=/tmp/ai scratch.XXXX"; do
+        run fire "$c"
+        [ "$status" -eq 0 ] || { echo "blocked: $c"; return 1; }
+    done
 }
 
 # -- Write / Edit / NotebookEdit: file_path -----------------------------
 
-@test "blocks Write to /tmp" {
-    run fire_write "/tmp/note.md"
-    [ "$status" -eq 2 ]
+@test "blocks Write to /tmp, including the /tmp/aiette prefix lookalike" {
+    local p
+    for p in "/tmp/note.md" "/tmp/aiette/foo"; do
+        run fire_write "$p"
+        [ "$status" -eq 2 ] || { echo "allowed: $p"; return 1; }
+    done
 }
 
-@test "allows Write under /tmp/ai" {
-    run fire_write "/tmp/ai/note.md"
-    [ "$status" -eq 0 ]
-}
-
-@test "allows Write to the project tree" {
-    run fire_write "/Users/marcin/dotfiles/foo.txt"
-    [ "$status" -eq 0 ]
-}
-
-@test "allows Write to /tmp/ai exactly (no trailing slash)" {
-    run fire_write "/tmp/ai"
-    [ "$status" -eq 0 ]
-}
-
-# -- prefix trap: /tmp/aiette is NOT under /tmp/ai ---------------
-
-@test "blocks Write to /tmp/aiette (prefix lookalike)" {
-    run fire_write "/tmp/aiette/foo"
-    [ "$status" -eq 2 ]
+@test "allows Write under /tmp/ai, to /tmp/ai exactly, and to the project tree" {
+    local p
+    for p in "/tmp/ai/note.md" "/tmp/ai" "/Users/marcin/dotfiles/foo.txt"; do
+        run fire_write "$p"
+        [ "$status" -eq 0 ] || { echo "blocked: $p"; return 1; }
+    done
 }
 
 # -- Patch: paths come from patch headers -----------------------------------
 
-@test "blocks patch Add File under /tmp" {
-    run fire_patch $'*** Begin Patch\n*** Add File: /tmp/note.md\n+text\n*** End Patch'
-    [ "$status" -eq 2 ]
+@test "blocks patch Add, Update and Move-to headers that land in /tmp" {
+    local p
+    local patches=(
+        $'*** Begin Patch\n*** Add File: /tmp/note.md\n+text\n*** End Patch'
+        $'*** Begin Patch\n*** Update File: /private/tmp/note.md\n@@\n-old\n+new\n*** End Patch'
+        $'*** Begin Patch\n*** Update File: note.md\n*** Move to: /tmp/note.md\n*** End Patch'
+    )
+    for p in "${patches[@]}"; do
+        run fire_patch "$p"
+        [ "$status" -eq 2 ] || { echo "allowed: $p"; return 1; }
+    done
 }
 
-@test "blocks patch Update File under /private/tmp" {
-    run fire_patch $'*** Begin Patch\n*** Update File: /private/tmp/note.md\n@@\n-old\n+new\n*** End Patch'
-    [ "$status" -eq 2 ]
-}
-
-@test "allows patch Delete File under /tmp" {
+@test "allows patch Delete under /tmp, and patch headers under /tmp/ai or the project" {
     # deletes aren't scratch creation -- same stance as reads
-    run fire_patch $'*** Begin Patch\n*** Delete File: /tmp/stray.md\n*** End Patch'
-    [ "$status" -eq 0 ]
-}
-
-@test "blocks patch Move to under /tmp" {
-    run fire_patch $'*** Begin Patch\n*** Update File: note.md\n*** Move to: /tmp/note.md\n*** End Patch'
-    [ "$status" -eq 2 ]
-}
-
-@test "allows patch paths under /tmp/ai" {
-    run fire_patch $'*** Begin Patch\n*** Add File: /tmp/ai/note.md\n+text\n*** End Patch'
-    [ "$status" -eq 0 ]
-}
-
-@test "allows patch paths in the project tree" {
-    run fire_patch $'*** Begin Patch\n*** Update File: src/main.rs\n@@\n-old\n+new\n*** End Patch'
-    [ "$status" -eq 0 ]
+    local p
+    local patches=(
+        $'*** Begin Patch\n*** Delete File: /tmp/stray.md\n*** End Patch'
+        $'*** Begin Patch\n*** Add File: /tmp/ai/note.md\n+text\n*** End Patch'
+        $'*** Begin Patch\n*** Update File: src/main.rs\n@@\n-old\n+new\n*** End Patch'
+    )
+    for p in "${patches[@]}"; do
+        run fire_patch "$p"
+        [ "$status" -eq 0 ] || { echo "blocked: $p"; return 1; }
+    done
 }
 
 @test "patch mode ignores shell-looking text in file contents" {
@@ -308,25 +182,14 @@ fire_patch() {
 
 # -- regex engine cascade: same verdict under rg / grep / awk -----------
 
-@test "rg engine: blocks /tmp redirect, allows /tmp/ai" {
-    RE_ENGINE=rg run fire "cmd > /tmp/foo"
-    [ "$status" -eq 2 ]
-    RE_ENGINE=rg run fire "cmd > /tmp/ai/foo"
-    [ "$status" -eq 0 ]
-}
-
-@test "grep engine: blocks /tmp redirect, allows /tmp/ai" {
-    RE_ENGINE=grep run fire "cmd > /tmp/foo"
-    [ "$status" -eq 2 ]
-    RE_ENGINE=grep run fire "cmd > /tmp/ai/foo"
-    [ "$status" -eq 0 ]
-}
-
-@test "awk engine: blocks /tmp redirect, allows /tmp/ai" {
-    RE_ENGINE=awk run fire "cmd > /tmp/foo"
-    [ "$status" -eq 2 ]
-    RE_ENGINE=awk run fire "cmd > /tmp/ai/foo"
-    [ "$status" -eq 0 ]
+@test "every regex engine blocks /tmp redirect and allows /tmp/ai" {
+    local e
+    for e in rg grep awk; do
+        RE_ENGINE=$e run fire "cmd > /tmp/foo"
+        [ "$status" -eq 2 ] || { echo "allowed /tmp: $e"; return 1; }
+        RE_ENGINE=$e run fire "cmd > /tmp/ai/foo"
+        [ "$status" -eq 0 ] || { echo "blocked /tmp/ai: $e"; return 1; }
+    done
 }
 
 # -- known gaps (xfail) -------------------------------------------------

@@ -34,26 +34,11 @@ run_badge() {
     [ -z "$output" ]
 }
 
-@test "low usage uses green colour" {
-    run_badge '{"context_window":{"used_percentage":10}}'
-    [[ "$output" == *$'\x1b[32m'* ]]
-}
-
-@test "mid usage uses yellow colour" {
-    run_badge '{"context_window":{"used_percentage":60}}'
-    [[ "$output" == *$'\x1b[33m'* ]]
-}
-
-@test "high usage uses red colour" {
-    run_badge '{"context_window":{"used_percentage":85}}'
-    [[ "$output" == *$'\x1b[31m'* ]]
-}
-
-@test "thresholds are inclusive at 50 and 80" {
-    run_badge '{"context_window":{"used_percentage":50}}'
-    [[ "$output" == *$'\x1b[33m'* ]]
-    run_badge '{"context_window":{"used_percentage":80}}'
-    [[ "$output" == *$'\x1b[31m'* ]]
+@test "green, yellow and red bands, inclusive at 50 and 80" {
+    for c in 10:32 50:33 60:33 80:31 85:31; do
+        run_badge "{\"context_window\":{\"used_percentage\":${c%%:*}}}"
+        [[ "$output" == *$'\x1b['"${c#*:}"'m'* ]] || { echo "case: ${c%%:*}"; return 1; }
+    done
 }
 
 @test "truncates fractional percentage" {

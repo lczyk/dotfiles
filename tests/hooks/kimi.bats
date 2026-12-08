@@ -29,18 +29,17 @@ flag() {
     cat "$FLAG" 2>/dev/null || echo "(none)"
 }
 
-lofi_hook() {
-    local file="$1"
-    bash -c 'if [ ! -f "${AGENT_STATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-state}/lofi-off" ]; then cat "${XDG_CONFIG_HOME:-$HOME/.config}/agent-styles/'"$file"'"; fi'
+hook_command() {
+    python3 -c 'import sys, tomllib; print(next(h["command"] for h in tomllib.load(open(sys.argv[1], "rb"))["hooks"] if "/" + sys.argv[2] in h["command"]))' "$CONFIG" "$1"
 }
 
 @test "startup emits plain filtered caveman rules and seeds the default" {
     run activate startup
     [ "$status" -eq 0 ]
-    [[ "$output" == *"caveman mode active -- level: full"* ]]
-    [[ "$output" == *"drop articles, fragments ok"* ]]
-    [[ "$output" != *"abbreviate prose words"* ]]
-    [[ "$output" != \{* ]]
+    [[ "$output" == *"caveman mode active -- level: full"* ]] || false
+    [[ "$output" == *"drop articles, fragments ok"* ]] || false
+    [[ "$output" != *"abbreviate prose words"* ]] || false
+    [[ "$output" != \{* ]] || false
     [ "$(flag)" = "full" ]
 }
 
@@ -48,7 +47,7 @@ lofi_hook() {
     activate startup >/dev/null
     fire "/skill:caveman ultra" >/dev/null
     run activate resume
-    [[ "$output" == *"level: ultra"* ]]
+    [[ "$output" == *"level: ultra"* ]] || false
     [ "$(flag)" = "ultra" ]
 
     fire "/skill:caveman off" >/dev/null
@@ -68,8 +67,8 @@ lofi_hook() {
     run fire "/skill:caveman ultra"
     [ "$status" -eq 0 ]
     [ "$(flag)" = "ultra" ]
-    [[ "$output" == "caveman mode active (ultra)."* ]]
-    [[ "$output" != \{* ]]
+    [[ "$output" == "caveman mode active (ultra)."* ]] || false
+    [[ "$output" != \{* ]] || false
 
     fire "/skill:caveman sideways" >/dev/null
     [ "$(flag)" = "ultra" ]
@@ -111,20 +110,20 @@ lofi_hook() {
 }
 
 @test "lofi startup and reminder hooks honour the shared off marker" {
-    run lofi_hook lofi.md
+    run bash -c "$(hook_command lofi.md)"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"lofi -- personal writing style"* ]]
-    run lofi_hook lofi-reminder.md
-    [[ "$output" == *"lofi on. lowercase everything"* ]]
+    [[ "$output" == *"lofi -- personal writing style"* ]] || false
+    run bash -c "$(hook_command lofi-reminder.md)"
+    [[ "$output" == *"lofi on. lowercase everything"* ]] || false
 
     mkdir -p "$AGENT_STATE_DIR"
     touch "$AGENT_STATE_DIR/lofi-off"
-    run lofi_hook lofi.md
+    run bash -c "$(hook_command lofi.md)"
     [ "$status" -eq 0 ]
-    [ -z "$(lofi_hook lofi.md)" ]
-    run lofi_hook lofi-reminder.md
+    [ -z "$output" ]
+    run bash -c "$(hook_command lofi-reminder.md)"
     [ "$status" -eq 0 ]
-    [ -z "$(lofi_hook lofi-reminder.md)" ]
+    [ -z "$output" ]
 }
 
 @test "Kimi config wires native tool, startup and prompt hooks" {

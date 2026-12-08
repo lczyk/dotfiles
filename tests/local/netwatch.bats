@@ -93,7 +93,7 @@ metric_of() { grep "dev $1 " "$ROUTES" | sed 's/.*metric //'; }
     pings wlan "100 0" "0 60"
     run "$NETWATCH" --rounds 2
     [ "$status" -eq 0 ]
-    [[ "$output" == *"wlan bad (100% loss, 0ms) 1/2"* ]]
+    [[ "$output" == *"wlan bad (100% loss, 0ms) 1/2"* ]] || false
     [ ! -e "$LOG" ]
 }
 
@@ -101,7 +101,7 @@ metric_of() { grep "dev $1 " "$ROUTES" | sed 's/.*metric //'; }
     pings wlan "100 0" "66 2000" "0 60"
     run "$NETWATCH" --rounds 2
     [ "$status" -eq 0 ]
-    [[ "$output" == *"demoted wlan to metric 800, bt (400ms) now primary"* ]]
+    [[ "$output" == *"demoted wlan to metric 800, bt (400ms) now primary"* ]] || false
     [ "$(cat "$LOG")" = 'device modify wlan ipv4.route-metric 800 ipv6.route-metric 800' ]
     [ "$(metric_of wlan)" = 800 ]
     [ "$(cat "$NOTIFY")" = '-a netwatch demoted wlan to metric 800, bt (400ms) now primary ' ]
@@ -110,7 +110,7 @@ metric_of() { grep "dev $1 " "$ROUTES" | sed 's/.*metric //'; }
 @test "high latency alone counts as bad" {
     pings wlan "0 1600"
     run "$NETWATCH" --rounds 2
-    [[ "$output" == *"wlan bad (0% loss, 1600ms) 2/2"* ]]
+    [[ "$output" == *"wlan bad (0% loss, 1600ms) 2/2"* ]] || false
     [ "$(metric_of wlan)" = 800 ]
 }
 
@@ -119,7 +119,7 @@ metric_of() { grep "dev $1 " "$ROUTES" | sed 's/.*metric //'; }
     pings bt "100 0"
     run "$NETWATCH" --rounds 4
     [ "$status" -eq 0 ]
-    [[ "$output" == *"bt also bad (100% loss, 0ms), staying put"* ]]
+    [[ "$output" == *"bt also bad (100% loss, 0ms), staying put"* ]] || false
     [ ! -e "$LOG" ]
     [ "$(metric_of wlan)" = 600 ]
 }
@@ -135,12 +135,12 @@ metric_of() { grep "dev $1 " "$ROUTES" | sed 's/.*metric //'; }
     pings wlan "100 0" "100 0" "0 60"
     run "$NETWATCH" --rounds 4
     [ "$(metric_of wlan)" = 800 ]
-    [[ "$output" == *"wlan ok (0% loss, 60ms) 2/3"* ]]
-    [[ "$output" != *"restored"* ]]
+    [[ "$output" == *"wlan ok (0% loss, 60ms) 2/3"* ]] || false
+    [[ "$output" != *"restored"* ]] || false
     routes 600 750
     pings wlan "100 0" "100 0" "0 60"
     run "$NETWATCH" --rounds 5
-    [[ "$output" == *"restored wlan to metric 600"* ]]
+    [[ "$output" == *"restored wlan to metric 600"* ]] || false
     [ "$(metric_of wlan)" = 600 ]
     [ "$(sed -n '$p' "$LOG")" = 'device modify wlan ipv4.route-metric 600 ipv6.route-metric 600' ]
     [ "$(sed -n '$p' "$NOTIFY")" = '-a netwatch restored wlan to metric 600 0% loss, 60ms' ]
@@ -150,14 +150,14 @@ metric_of() { grep "dev $1 " "$ROUTES" | sed 's/.*metric //'; }
     pings wlan "100 0" "100 0" "0 60"
     run "$NETWATCH" --rounds 6
     [ "$(grep -c 'uplink:' "$NOTIFY")" -eq 2 ]
-    [[ "$output" == *"uplink: wlan -> bt"* ]]
+    [[ "$output" == *"uplink: wlan -> bt"* ]] || false
     [[ "$output" == *"uplink: bt -> wlan"* ]]
 }
 
 @test "a bad round while demoted resets the good streak" {
     pings wlan "100 0" "100 0" "0 60" "0 60" "100 0" "0 60"
     run "$NETWATCH" --rounds 7
-    [[ "$output" != *"restored"* ]]
+    [[ "$output" != *"restored"* ]] || false
     [ "$(metric_of wlan)" = 800 ]
 }
 
@@ -171,8 +171,8 @@ metric_of() { grep "dev $1 " "$ROUTES" | sed 's/.*metric //'; }
 @test "fractional packet loss parses as its integer part" {
     pings wlan "33 60" "66 60"
     run "$NETWATCH" --rounds 2
-    [[ "$output" == *"wlan bad (66% loss, 60ms) 1/2"* ]]
-    [[ "$output" != *"33% loss"* ]]
+    [[ "$output" == *"wlan bad (66% loss, 60ms) 1/2"* ]] || false
+    [[ "$output" != *"33% loss"* ]] || false
     [ ! -e "$LOG" ]
 }
 
@@ -180,7 +180,7 @@ metric_of() { grep "dev $1 " "$ROUTES" | sed 's/.*metric //'; }
     pings wlan "100 0" "100 0"
     printf 'default via 10.1.0.1 dev bt proto dhcp src 10.1.0.2 metric 750\n' > "$ROUTES.3"
     run "$NETWATCH" --rounds 4
-    [[ "$output" == *"wlan gone, forgetting demotion"* ]]
+    [[ "$output" == *"wlan gone, forgetting demotion"* ]] || false
     [ "$(wc -l < "$LOG")" -eq 1 ]
     [[ "$output" == *"uplink: wlan -> bt"* ]]
 }
@@ -212,7 +212,7 @@ SHIM
 @test "help and bad arguments" {
     run "$NETWATCH" --help
     [ "$status" -eq 0 ]
-    [[ "$output" == *"--rounds N"* ]]
+    [[ "$output" == *"--rounds N"* ]] || false
     run "$NETWATCH" --bogus
     [ "$status" -eq 2 ]
     run "$NETWATCH" --rounds x

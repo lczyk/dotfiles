@@ -148,7 +148,7 @@ fire_codex_patch() {
         run bash -c 'printf %s "$1" | env AGENT_HOOK_EVALUATOR=/usr/bin/false bash "$2" shell' \
             _ '{"tool_input":{"command":"git status"}}' "$adapter"
         [ "$status" -eq 2 ]
-        [[ "$output" == *"safety evaluator failed"* ]]
+        [[ "$output" == *"safety evaluator failed"* ]] || false
     done
 }
 
@@ -156,7 +156,7 @@ fire_codex_patch() {
     for adapter in "$CLAUDE" "$CODEX"; do
         run fire_shell "$adapter" "cmd | tail"
         [ "$status" -eq 0 ]
-        [[ "$(printf '%s' "$output" | jq -r '.hookSpecificOutput.additionalContext')" == HINT:* ]]
+        [[ "$(printf '%s' "$output" | jq -r '.hookSpecificOutput.additionalContext')" == HINT:* ]] || false
         [ "$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision')" = "null" ]
     done
 }
@@ -164,7 +164,7 @@ fire_codex_patch() {
 @test "Kimi adapter returns plain-text hints" {
     run fire_shell "$KIMI" "cmd | tail"
     [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
+    [[ "$output" == HINT:* ]] || false
     [[ "$output" != \{* ]]
 }
 

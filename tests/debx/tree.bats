@@ -7,16 +7,12 @@ setup() {
     source "$DEBX"
     DIR="$BATS_TEST_TMPDIR/sample"
     mkdir -p "$DIR/sub"
-    touch "$DIR/a" "$DIR/sub/b"
+    touch "$DIR/alpha" "$DIR/sub/beta"
 }
 
-@test "debx_tree: succeeds on real dir" {
+@test "debx_tree: lists the files of a real dir" {
     run debx::debx_tree "$DIR"
     [ "$status" -eq 0 ]
-}
-
-@test "debx_tree: output mentions files" {
-    run debx::debx_tree "$DIR"
-    [[ "$output" == *"a"* ]]
-    [[ "$output" == *"b"* ]]
+    [[ "$output" == *"alpha"* ]] || false
+    [[ "$output" == *"beta"* ]]
 }

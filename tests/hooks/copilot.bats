@@ -101,7 +101,7 @@ fire_raw_tool() {
 @test "Copilot adapter fails closed on malformed writes and evaluator errors" {
     run fire_tool create '{"content":"x"}'
     [ "$status" -eq 0 ]
-    [[ "$(printf '%s' "$output" | jq -r '.permissionDecisionReason')" == *"cannot inspect"* ]]
+    [[ "$(printf '%s' "$output" | jq -r '.permissionDecisionReason')" == *"cannot inspect"* ]] || false
 
     run bash -c 'printf %s "$1" | env AGENT_HOOK_EVALUATOR=/usr/bin/false node "$2"' \
         _ '{"toolName":"bash","toolArgs":{"command":"git status"}}' "$SAFETY"
@@ -156,7 +156,7 @@ fire_raw_tool() {
 @test "Copilot truncation hint does not deny permission" {
     run fire_tool bash '{"command":"cmd | tail"}'
     [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
+    [[ "$output" == HINT:* ]] || false
     [[ "$output" != *permissionDecision* ]]
 }
 

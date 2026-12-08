@@ -16,92 +16,27 @@ keep() {   # asserts the command is KEPT
     [ "$status" -eq 1 ]
 }
 
-# -- combined bundles ---------------------------------------------------
-
-@test "scrubs rm -rf" {
-    scrub "rm -rf build"
+# REGRESSION: split, long and capital-R rm flags, and rm inside a pipeline, were kept in history
+@test "scrubs rm with a recursive and a force flag, in any form" {
+    local c
+    for c in "rm -rf build" "rm -fr /tmp/x" "rm -Rf cap" "rm -fRv x" "rm -rf" \
+        "rm -r -f sep" "rm -R -f cap" "rm --recursive --force x" \
+        "/bin/ls . | grep -v keep | xargs -r rm -rf" "cd /tmp; rm -rf junk"; do
+        scrub "$c" || { echo "case: $c"; return 1; }
+    done
 }
 
-@test "scrubs rm -fr" {
-    scrub "rm -fr /tmp/x"
+@test "keeps rm with only one of recursive or force" {
+    local c
+    for c in "rm -f only" "rm -r only" "rm -rv verbose-recursive" "rm -ri foo" \
+        "find . -type f | xargs rm -f"; do
+        keep "$c" || { echo "case: $c"; return 1; }
+    done
 }
 
-@test "scrubs rm -Rf (capital R, force last)" {
-    scrub "rm -Rf cap"
-}
-
-@test "scrubs rm -fRv (extra flags, interleaved)" {
-    scrub "rm -fRv x"
-}
-
-@test "scrubs bare rm -rf with no target" {
-    scrub "rm -rf"
-}
-
-# -- split flags --------------------------------------------------------
-
-@test "scrubs rm -r -f" {
-    scrub "rm -r -f sep"
-}
-
-@test "scrubs rm -R -f" {
-    scrub "rm -R -f cap"
-}
-
-# -- long flags ---------------------------------------------------------
-
-@test "scrubs rm --recursive --force" {
-    scrub "rm --recursive --force x"
-}
-
-# -- pipelines / chains -------------------------------------------------
-
-@test "scrubs rm -rf inside an xargs pipeline" {
-    scrub "/bin/ls . | grep -v keep | xargs -r rm -rf"
-}
-
-@test "scrubs rm -rf in a ; chain" {
-    scrub "cd /tmp; rm -rf junk"
-}
-
-# -- kept: not both flags ----------------------------------------------
-
-@test "keeps rm -f alone" {
-    keep "rm -f only"
-}
-
-@test "keeps rm -r alone" {
-    keep "rm -r only"
-}
-
-@test "keeps rm -rv (recursive + verbose, no force)" {
-    keep "rm -rv verbose-recursive"
-}
-
-@test "keeps interactive rm -ri" {
-    keep "rm -ri foo"
-}
-
-# -- kept: not a bare rm -----------------------------------------------
-
-@test "keeps the word confirm" {
-    keep "confirm rm please"
-}
-
-@test "keeps a filename ending in .rf" {
-    keep "rm file.rf"
-}
-
-@test "keeps alarm -refresh (rm is a substring)" {
-    keep "alarm -refresh now"
-}
-
-@test "keeps an unrelated pipeline with rm -f only" {
-    keep "find . -type f | xargs rm -f"
-}
-
-# -- edge ---------------------------------------------------------------
-
-@test "keeps empty command" {
-    keep ""
+@test "keeps commands that are not a bare rm, and the empty command" {
+    local c
+    for c in "confirm rm please" "rm file.rf" "alarm -refresh now" ""; do
+        keep "$c" || { echo "case: $c"; return 1; }
+    done
 }

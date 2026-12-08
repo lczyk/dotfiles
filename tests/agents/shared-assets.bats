@@ -119,7 +119,7 @@ setup() {
     run rg -F '.claude' \
         "$REPO/stow/common/copilot/.copilot/hooks" \
         "$REPO/stow/common/opencode/.config/opencode/plugin/caveman.ts"
-    [ "$status" -ne 0 ]
+    [ "$status" -eq 1 ]
 }
 
 @test "copilot configuration uses native user-level contracts" {
@@ -150,7 +150,7 @@ setup() {
     run env COPILOT_HOME="$copilot_target/.copilot" copilot skill list
     [ "$status" -eq 0 ]
     for skill in caveman caveman-commit grill-me lofi; do
-        [[ "$output" == *"$skill"* ]]
+        [[ "$output" == *"$skill"* ]] || { echo "no skill: $skill"; return 1; }
     done
 }
 

@@ -32,9 +32,9 @@ _run_fish() {
     [ "$status" -eq 0 ]
     local pid
     pid=$(printf '%s\n' "$output" | sed -n 's/^pid=//p')
-    [[ "$output" == *"claim=$WORK/.agents/sessions/fake-$pid.json"* ]]
-    [[ "$output" == *"argv=--x a b"* ]]
-    [[ "$output" == *"\"harness\":\"fake\",\"pid\":$pid,\"root\":\"$WORK\""* ]]
+    [[ "$output" == *"claim=$WORK/.agents/sessions/fake-$pid.json"* ]] || false
+    [[ "$output" == *"argv=--x a b"* ]] || false
+    [[ "$output" == *"\"harness\":\"fake\",\"pid\":$pid,\"root\":\"$WORK\""* ]] || false
     [ -z "$(ls -A "$WORK/.agents/sessions")" ]
 }
 
@@ -54,7 +54,8 @@ _run_fish() {
     mkdir -p "$WORK/sub"
     _run_fish "cd sub; __agent_run fake fake"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"claim=$WORK/.agents/sessions/fake-"* ]]
+    # git reports the physical toplevel, and macos tmp dirs sit behind a symlink
+    [[ "$output" == *"claim=$(cd "$WORK" && pwd -P)/.agents/sessions/fake-"* ]] || false
     [[ "$output" == *"\"cwd\":\"$WORK/sub\",\"branch\":\"trunk\""* ]]
 }
 
@@ -69,9 +70,9 @@ _run_fish() {
     _run_fish "__agent_run fake fake"
     kill "$live"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"agent: other sessions in $WORK"* ]]
-    [[ "$output" == *"other pid $live on main since t0"* ]]
-    [[ "$output" != *"gone"* ]]
+    [[ "$output" == *"agent: other sessions in $WORK"* ]] || false
+    [[ "$output" == *"other pid $live on main since t0"* ]] || false
+    [[ "$output" != *"gone"* ]] || false
     [ ! -e "$WORK/.agents/sessions/gone-999999.json" ]
     [ -e "$WORK/.agents/sessions/other-$live.json" ]
 }
@@ -91,7 +92,7 @@ _run_fish() {
         run env -u AGENT_CLAIM HOME="$BATS_TEST_TMPDIR/home" PATH="$BIN:$JQ_DIR:/usr/bin:/bin" "$FISH" --no-config --command \
             "cd $WORK; source $CONFD/09_agent_run.fish; source $CONFD/10_$t.fish; $t hi"
         [ "$status" -eq 0 ]
-        [[ "$output" == *"claim=$WORK/.agents/sessions/$t-"* ]]
-        [[ "$output" == *"argv=hi"* ]]
+        [[ "$output" == *"claim=$WORK/.agents/sessions/$t-"* ]] || false
+        grep -qE '^argv=(.* )?hi$' <<<"$output"
     done
 }

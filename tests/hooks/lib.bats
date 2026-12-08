@@ -46,7 +46,7 @@ strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
         run bash -c 'printf %s "{\"version\":1,\"operation\":\"shell\",\"command\":\"ls\"}" | bash "$1"' \
             _ "$BATS_TEST_TMPDIR/$policy.sh"
         [ "$status" -eq 2 ] || { echo "$policy: $status $output"; false; }
-        [[ "$output" == *"lib.sh is missing"* ]]
+        [[ "$output" == *"lib.sh is missing"* ]] || false
     done
 }
 
@@ -56,7 +56,7 @@ strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
         cp "$GH/$hook" "$BATS_TEST_TMPDIR/$hook"
         HOME="$BATS_TEST_TMPDIR" run bash "$BATS_TEST_TMPDIR/$hook" "$BATS_TEST_TMPDIR/msg" </dev/null
         [ "$status" -eq 1 ] || { echo "$hook: $status $output"; false; }
-        [[ "$output" == *"lib.sh not found"* ]]
+        [[ "$output" == *"lib.sh not found"* ]] || false
     done
 }
 
@@ -66,7 +66,7 @@ strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
         cp "$adapter" "$BATS_TEST_TMPDIR/hooks/safety-adapter.sh"
         HOME="$BATS_TEST_TMPDIR" run bash "$BATS_TEST_TMPDIR/hooks/safety-adapter.sh" shell <<<'{"tool_input":{"command":"ls"}}'
         [ "$status" -eq 2 ]
-        [[ "$output" == *"adapter.sh not found"* ]]
+        [[ "$output" == *"adapter.sh not found"* ]] || false
     done
 }
 

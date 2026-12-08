@@ -29,18 +29,13 @@ tracking_repo() {
 
 # -- revert rewriting ------------------------------------------------------
 
-@test "rewrites default revert to conventional format" {
-    write_msg 'Revert "feat: prior subject"'
-    run "$HOOK" "$MSG"
-    [ "$status" -eq 0 ]
-    [ "$(head -n1 "$MSG")" = 'revert: "feat: prior subject"' ]
-}
-
-@test "rewrites revert with plain subject" {
-    write_msg 'Revert "add login page"'
-    run "$HOOK" "$MSG"
-    [ "$status" -eq 0 ]
-    [ "$(head -n1 "$MSG")" = 'revert: "add login page"' ]
+@test "rewrites default revert subject to conventional format" {
+    for s in 'feat: prior subject' 'add login page'; do
+        write_msg "Revert \"$s\""
+        run "$HOOK" "$MSG"
+        [ "$status" -eq 0 ] || { echo "case: $s"; return 1; }
+        [ "$(head -n1 "$MSG")" = "revert: \"$s\"" ] || { echo "case: $s"; return 1; }
+    done
 }
 
 @test "preserves body after rewrite" {
@@ -53,51 +48,26 @@ tracking_repo() {
 
 # -- no-op cases -----------------------------------------------------------
 
-@test "leaves non-revert subject alone" {
-    write_msg "feat: add thing"
-    run "$HOOK" "$MSG"
-    [ "$status" -eq 0 ]
-    [ "$(head -n1 "$MSG")" = "feat: add thing" ]
-}
-
-@test "leaves already-conventional revert alone" {
-    write_msg 'revert: "feat: prior subject"'
-    run "$HOOK" "$MSG"
-    [ "$status" -eq 0 ]
-    [ "$(head -n1 "$MSG")" = 'revert: "feat: prior subject"' ]
-}
-
-@test "leaves subject containing Revert mid-line alone" {
-    write_msg 'fix: Revert "broken thing"'
-    run "$HOOK" "$MSG"
-    [ "$status" -eq 0 ]
-    [ "$(head -n1 "$MSG")" = 'fix: Revert "broken thing"' ]
+@test "leaves subjects that are not a default revert alone" {
+    for s in 'feat: add thing' 'revert: "feat: prior subject"' 'fix: Revert "broken thing"'; do
+        write_msg "$s"
+        run "$HOOK" "$MSG"
+        [ "$status" -eq 0 ] || { echo "case: $s"; return 1; }
+        [ "$(head -n1 "$MSG")" = "$s" ] || { echo "case: $s"; return 1; }
+    done
 }
 
 # -- amend of a pushed commit ----------------------------------------------
 # git passes `commit HEAD` as $2 $3 for --amend (and -c / -C HEAD).
 
-@test "agent: rejects amend when HEAD is pushed" {
+@test "agent: rejects amend of a pushed HEAD under each agent marker" {
     tracking_repo
     write_msg "first"
-    CLAUDECODE=1 run "$HOOK" "$MSG" commit HEAD
-    [ "$status" -ne 0 ]
-    [[ "$output" == *"rejected"* ]]
-    [[ "$output" == *"pushed"* ]]
-}
-
-@test "agent: rejects amend under AGENT_SESSION" {
-    tracking_repo
-    write_msg "first"
-    AGENT_SESSION=1 run "$HOOK" "$MSG" commit HEAD
-    [ "$status" -ne 0 ]
-}
-
-@test "agent: rejects amend under COPILOT_CLI" {
-    tracking_repo
-    write_msg "first"
-    COPILOT_CLI=1 run "$HOOK" "$MSG" commit HEAD
-    [ "$status" -ne 0 ]
+    for m in CLAUDECODE=1 AGENT_SESSION=1 COPILOT_CLI=1; do
+        run env "$m" "$HOOK" "$MSG" commit HEAD
+        [ "$status" -ne 0 ] || { echo "marker: $m"; return 1; }
+        [[ "$output" == *"rejected"* && "$output" == *"pushed"* ]] || { echo "marker: $m"; return 1; }
+    done
 }
 
 @test "agent: rejects amend when upstream is ahead of HEAD" {

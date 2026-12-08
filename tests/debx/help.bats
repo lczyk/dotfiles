@@ -5,41 +5,29 @@ setup() {
     DEBX="$BATS_TEST_DIRNAME/../../.misc/debx.sh"
 }
 
-@test "-h exits 0" {
-    run bash "$DEBX" -h
-    [ "$status" -eq 0 ]
+@test "-h and --help exit 0" {
+    local f
+    for f in -h --help; do
+        run bash "$DEBX" "$f"
+        [ "$status" -eq 0 ] || { echo "flag: $f"; return 1; }
+    done
 }
 
-@test "--help exits 0" {
-    run bash "$DEBX" --help
-    [ "$status" -eq 0 ]
-}
-
-@test "-h prints usage" {
+@test "-h prints usage and lists all modes" {
     run bash "$DEBX" -h
-    [[ "$output" == *"Usage:"* ]]
-}
-
-@test "-h lists all modes" {
-    run bash "$DEBX" -h
-    [[ "$output" == *"Install"* ]]
-    [[ "$output" == *"Download"* ]]
-    [[ "$output" == *"Info"* ]]
+    [[ "$output" == *"Usage:"* ]] || false
+    [[ "$output" == *"Install"* ]] || false
+    [[ "$output" == *"Download"* ]] || false
+    [[ "$output" == *"Info"* ]] || false
     [[ "$output" == *"Unpack"* ]]
 }
 
-@test "-v exits 0" {
-    run bash "$DEBX" -v
-    [ "$status" -eq 0 ]
-}
-
-@test "--version exits 0" {
-    run bash "$DEBX" --version
-    [ "$status" -eq 0 ]
-}
-
-@test "-v prints version string" {
-    run bash "$DEBX" -v
-    [[ "$output" == *"version"* ]]
-    [[ "$output" == *"0.3."* ]]
+@test "-v and --version exit 0 and print the version" {
+    local f
+    for f in -v --version; do
+        run bash "$DEBX" "$f"
+        [ "$status" -eq 0 ] || { echo "flag: $f"; return 1; }
+        [[ "$output" == *"version"* ]] || { echo "flag: $f"; return 1; }
+        [[ "$output" == *"0.3."* ]] || { echo "flag: $f"; return 1; }
+    done
 }

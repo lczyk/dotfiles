@@ -63,12 +63,12 @@ write_caveman() {
 
 @test "caveman follows Kimi hook wiring and shared mode state" {
     run render "$PAYLOAD"
-    [[ "$(printf '%s' "$output" | strip_ansi)" == "[x]"* ]]
+    [[ "$(printf '%s' "$output" | strip_ansi)" == "[x]"* ]] || return 1
 
     write_config 'command = "node caveman-activate.js"'
     write_caveman lite
     run render "$PAYLOAD"
-    [[ "$(printf '%s' "$output" | strip_ansi)" == "[c]"* ]]
+    [[ "$(printf '%s' "$output" | strip_ansi)" == "[c]"* ]] || return 1
 
     write_caveman off
     run render "$PAYLOAD"
@@ -78,7 +78,7 @@ write_caveman() {
 @test "lofi follows Kimi hook wiring and the shared off marker" {
     write_config 'command = "cat ~/.config/agent-styles/lofi.md"'
     run render "$PAYLOAD"
-    [[ "$(printf '%s' "$output" | strip_ansi)" == *"[L]"* ]]
+    [[ "$(printf '%s' "$output" | strip_ansi)" == *"[L]"* ]] || return 1
 
     mkdir -p "$AGENT_STATE_DIR"
     : > "$AGENT_STATE_DIR/lofi-off"

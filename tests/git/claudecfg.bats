@@ -30,21 +30,21 @@ filter_config() {
 EOF
 
     [ "$status" -eq 0 ]
-    [[ "$output" != *'"effortLevel": "high"'* ]]
-    [[ "$output" != *'"model": "claude-opus-5"'* ]]
-    [[ "$output" != *'"skipWorkflowUsageWarning"'* ]]
-    [[ "$output" != *'"theme"'* ]]
-    [[ "$output" != *'"tui"'* ]]
-    [[ "$output" != *'"voice"'* ]]
-    [[ "$output" != *'"voiceEnabled"'* ]]
-    [[ "$output" == *'"agentPushNotifEnabled": true'* ]]
-    [[ "$output" == *'"switchModelsOnFlag": false'* ]]
-    [[ "$output" != *'"claude-fable-5-1"'* ]]
-    [[ "$output" == *'"claude-haiku-5-5": {'* ]]
-    [[ "$output" == *'"effortLevel": "medium"'* ]]
-    [[ "$output" == *'"maxEffortLevel": "medium"'* ]]
-    [[ "$output" == *'"claude-opus-5": {'* ]]
-    [[ "$output" != *'"effortLevel": "low"'* ]]
+    [[ "$output" != *'"effortLevel": "high"'* ]] || false
+    [[ "$output" != *'"model": "claude-opus-5"'* ]] || false
+    [[ "$output" != *'"skipWorkflowUsageWarning"'* ]] || false
+    [[ "$output" != *'"theme"'* ]] || false
+    [[ "$output" != *'"tui"'* ]] || false
+    [[ "$output" != *'"voice"'* ]] || false
+    [[ "$output" != *'"voiceEnabled"'* ]] || false
+    [[ "$output" == *'"agentPushNotifEnabled": true'* ]] || false
+    [[ "$output" == *'"switchModelsOnFlag": false'* ]] || false
+    [[ "$output" != *'"claude-fable-5-1"'* ]] || false
+    [[ "$output" == *'"claude-haiku-5-5": {'* ]] || false
+    [[ "$output" == *'"effortLevel": "medium"'* ]] || false
+    [[ "$output" == *'"maxEffortLevel": "medium"'* ]] || false
+    [[ "$output" == *'"claude-opus-5": {'* ]] || false
+    [[ "$output" != *'"effortLevel": "low"'* ]] || false
     [[ "$output" == *'"maxEffortLevel": "low"'* ]]
 }
 
