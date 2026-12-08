@@ -5,9 +5,10 @@
 # with a fast claude model, show it, and commit on y (or edit first on e).
 #
 # sends the staged diff (trimmed to a fair share per file when it's big) to
-# `claude --print`, sandboxed down to a pure json producer, and gets back a tag
-# and a message. -a, or a list of paths, previews `git add -A` against a copy
-# of the index, so nothing is staged unless you confirm.
+# `claude --print`, sandboxed down to a pure json producer, and gets back a
+# tag, a scope, a subject and a body. -a, or a list of paths, previews
+# `git add -A` against a copy of the index, so nothing is staged unless you
+# confirm.
 #
 # --base-url asks an openai-compatible server instead (llama.cpp, ollama,
 # vllm and the like), with the same prompt and schema.
@@ -538,7 +539,7 @@ TAG_GLOSS = {
   "docs" => "documentation or comments only",
   "test" => "tests only",
   "refactor" => "restructures code without changing what it does",
-  "chore" => "anything else -- deps, tooling, config, formatting, build files",
+  "chore" => "anything else (deps, tooling, config, formatting, build files)",
   "bench" => "benchmarks only",
   "revert" => "undoes an earlier commit",
   "ci" => "ci config, pipelines, workflows",
@@ -563,38 +564,46 @@ MAX_SCOPES_SHOWN = 30
 # no real habit of them, and the model is steered away from adding one.
 SCOPE_HABIT = 0.25
 
-def commit_schema(scope: true)
+# the rules ask for a subject no longer than this. claude's structured outputs
+# refuse maxLength, so the schema carries it only for a server (whose grammar
+# enforces it) and claude gets a warning after the fact.
+MAX_SUBJECT = 72
+
+# -t leaves the body field out, so there is nothing to write one into.
+def commit_schema(scope: true, title: false, max_subject: nil)
   props = { "tag" => { "type" => "string", "enum" => VALID_TAGS } }
   props["scope"] = { "type" => "string" } if scope
-  props["message"] = { "type" => "string" }
+  props["subject"] = max_subject ? { "type" => "string", "maxLength" => max_subject } : { "type" => "string" }
+  props["body"] = { "type" => "string" } unless title
   { "type" => "object", "properties" => props, "required" => props.keys, "additionalProperties" => false }
 end
 
 COMMIT_SCHEMA = commit_schema.freeze
 
-# general conventional-commit rules -- sensible for anyone.
-RULES_COMMON = "tag: exactly one of --\n" +
-               TAG_GLOSS.map { |tag, gloss| "  #{tag}: #{gloss}\n" }.join +
-               "pick the narrowest one that covers the whole diff; `chore` is the fallback " \
-               "when nothing narrower fits, not a tie-breaker. " \
-               "message: `<subject>` alone, or `<subject>`, a blank line, then `<body>`. " \
-               "subject: imperative, no trailing period, <= 72 chars. a terse reminder of what the " \
-               "change is about, not a description -- don't name specific functions/classes/variables, " \
-               "and don't pad with framing verbs (add, implement, introduce, support for) the tag " \
-               "already implies. " \
-               "body: include only when the why isn't obvious from the diff; explain why, not what; " \
-               "wrap ~72 chars. " \
-               "avoid filler/marketing words (robust, seamless, leverage, crucial) and tacked-on " \
-               "'-ing' clauses (ensuring..., highlighting..., reflecting...). no emoji. " \
-               "ascii only (write -- not an em-dash, -> not an arrow). no backticks anywhere."
+# general conventional-commit rules -- sensible for anyone. each field gets a
+# sentence, not a `field: value` label: a small model reads `scope: optional`
+# as the value to use. the glosses stay clear of `tag: ...` for the same
+# reason -- echoed back, that line is a commit subject the hook would accept.
+RULES_TAG = "the tag field is exactly one of these (tag -- what it covers):\n" +
+            TAG_GLOSS.map { |tag, gloss| "  #{tag} -- #{gloss}\n" }.join +
+            "pick the narrowest one that covers the whole diff. chore is the fallback when nothing " \
+            "narrower fits, not a tie-breaker. the tag never goes in the subject."
+RULES_SUBJECT = "the subject field is one line in the imperative, with no trailing period, at most " \
+                "#{MAX_SUBJECT} chars. it is a terse reminder of what the change is about, not a " \
+                "description -- don't name specific functions/classes/variables, and don't pad with " \
+                "framing verbs (add, implement, introduce, support for) the tag already implies."
+RULES_BODY = "the body field is an empty string unless the why isn't obvious from the diff. then it " \
+             "explains why, not what, wrapped at ~72 chars."
+RULES_PROSE = "avoid filler/marketing words (robust, seamless, leverage, crucial) and tacked-on " \
+              "'-ing' clauses (ensuring..., highlighting..., reflecting...). no emoji. " \
+              "ascii only (write -- not an em-dash, -> not an arrow). no backticks anywhere."
 
 # personal voice/locale -- edit (or empty) to taste; appended to the common rules.
 RULES_STYLE = "write lowercase and casual, in british english."
 
-RULES = "#{RULES_COMMON} #{RULES_STYLE}"
-
-# -t: goes after RULES in the prompt and overrides what they say about bodies.
-RULES_TITLE = "this time write no body, whatever the rules above say: the message is the subject alone."
+def rules(title: false)
+  [RULES_TAG, RULES_SUBJECT, (RULES_BODY unless title), RULES_PROSE, RULES_STYLE].compact.join(" ")
+end
 
 # -s: without a scope field the model tends to write one into the subject.
 RULES_NO_SCOPE = "don't start the subject with a component or area name and a colon."
@@ -754,21 +763,30 @@ def scope_rules(stats)
         "used so far, most frequent first: #{used}. reuse one of these when it fits; a new one is fine " \
         "when none does."
     end
-  "scope: optional. the commit reads `<tag>(<scope>): <subject>`, or `<tag>: <subject>` when scope is " \
-    "an empty string. it names the part of the project the change is in: lowercase, one short name, " \
-    "only a-z 0-9 . _ -. leave it empty when unsure, when the change spans several areas, or when no " \
-    "name is clearly right. never repeat it in the message. #{habit}"
+  "the scope field names the part of the project the change is in, as one short lowercase name " \
+    "(only a-z 0-9 . _ -), or is an empty string for none. the commit reads <tag>(<scope>): <subject>, " \
+    "or <tag>: <subject> without one. leave it empty when unsure, when the change spans several areas, " \
+    "or when no name is clearly right. never repeat it in the subject. #{habit}"
 end
 
-# `scopes` is the repo's ScopeStats, or nil to leave scopes out altogether.
+# a fence longer than any backtick run in `text`, so the text can't close it
+# early and have the rest read as instructions.
+def fence_for(text)
+  "`" * [3, (text.scan(/`+/).map(&:length).max || 0) + 1].max
+end
+
+# the diff goes first and the instructions last, where they are freshest when
+# the model starts writing. `scopes` is the repo's ScopeStats, or nil to leave
+# scopes out altogether.
 def render_prompt(files, diff, binary: [], status: {}, title: false, scopes: nil)
   note = files.any? { |f| binary.include?(f) } ? "\nnote: binary files above have no diff content; only filenames were sent.\n" : ""
-  "write a commit message for the staged diff below.\n" \
-    "#{RULES}\n#{title ? "#{RULES_TITLE}\n" : ""}#{scopes ? scope_rules(scopes) : RULES_NO_SCOPE}\n\n" \
-    "files:\n" \
+  fence = fence_for(diff)
+  "files:\n" \
     "#{files.map { |f| fmt_file(f, binary, status) }.join("\n")}\n" \
     "#{note}\n" \
-    "diff:\n```\n#{diff.empty? ? "(no text-file diffs)" : diff}\n```\n"
+    "diff:\n#{fence}\n#{diff.empty? ? "(no text-file diffs)" : diff}\n#{fence}\n\n" \
+    "write a commit message for the staged diff above.\n" \
+    "#{rules(title: title)}\n#{scopes ? scope_rules(scopes) : RULES_NO_SCOPE}\n"
 end
 
 # NOTE: these flags sandbox the model to a pure json producer: --tools "" (no
@@ -902,15 +920,26 @@ def check_stream(stream)
   structured
 end
 
+# glosses long enough that no honest subject contains one.
+ECHO_GLOSSES = TAG_GLOSS.values.select { |gloss| gloss.split.size >= 4 }.freeze
+
+# [tag, message], the message being the subject, then a blank line and the
+# body if there is one. a subject that runs onto more lines hands the rest to
+# the body.
 def parse_commit(obj)
   tag = obj["tag"]
-  message = obj["message"]
   raise GenerateError, "invalid tag from model: #{JSON.generate(tag)}" unless VALID_TAGS.include?(tag)
 
-  message = message.strip.sub(TAG_PREFIX, "").strip if message.is_a?(String)
-  raise GenerateError, "empty message from model" unless message.is_a?(String) && !message.empty?
+  subject = obj["subject"].is_a?(String) ? obj["subject"].strip.sub(TAG_PREFIX, "").strip : ""
+  raise GenerateError, "empty subject from model" if subject.empty?
 
-  [tag, message]
+  subject, spill = subject.split("\n", 2).map(&:strip)
+  if ECHO_GLOSSES.any? { |gloss| subject.downcase.include?(gloss) }
+    raise GenerateError, "model wrote the tag list back as the subject: #{JSON.generate(subject)}"
+  end
+
+  body = [spill, obj["body"]].grep(String).map(&:strip).reject(&:empty?).join("\n\n")
+  [tag, body.empty? ? subject : "#{subject}\n\n#{body}"]
 end
 
 # the model's scope, lowercased, or nil for none. one the hook would bounce
@@ -1137,7 +1166,8 @@ def generate_message(env, files, full, binary: [], status: {}, scopes: nil)
 
   title = env.cfg[:title]
   prompt = render_prompt(files, diff, binary: binary, status: status, title: title, scopes: scopes)
-  obj = ask_model(env, prompt, schema: commit_schema(scope: !scopes.nil?))
+  schema = commit_schema(scope: !scopes.nil?, title: title, max_subject: env.cfg[:base_url] && MAX_SUBJECT)
+  obj = ask_model(env, prompt, schema: schema)
   tag, message = parse_commit(obj)
   scope = nil
   if scopes
@@ -1152,8 +1182,12 @@ def generate_message(env, files, full, binary: [], status: {}, scopes: nil)
       message = rest
     end
   end
-  # the model can still tack a body on; -t has to hold either way.
+  # a subject that ran onto more lines can still bring a body along.
   message = message.lines.first.strip if title
+  subject = message.lines.first.strip
+  if subject.length > MAX_SUBJECT
+    env.log.warn "subject is #{subject.length} chars, over the #{MAX_SUBJECT} the rules ask for"
+  end
   format_message(tag, message, scope: scope)
 end
 
@@ -1692,18 +1726,34 @@ if ARGV.first == "--test"
     hook = File.read(File.expand_path("../../../git/.config/git/hooks/commit-msg", File.dirname(File.realpath(__FILE__))))
     assert_equal hook[/^HEADERS=\((.*)\)$/, 1].split, VALID_TAGS
     assert_includes hook, "\\(#{SCOPE_RE.source.delete_prefix("\\A").delete_suffix("\\z")}\\)"
-    refute_includes RULES, "\\n"
+    refute_includes rules, "\\n"
   end
 
-  test "render_prompt: files, binary note, empty diff, extra rules in order" do
+  test "render_prompt: files and diff first, then the rules" do
     prompt = render_prompt(["a.py", "b.bin"], "", binary: ["b.bin"], status: { "a.py" => "M", "b.bin" => "A" })
-    assert prompt.start_with?("write a commit message for the staged diff below.\n#{RULES}\n#{RULES_NO_SCOPE}\n\nfiles:\n")
-    assert_includes prompt, "  a.py (modified)\n  b.bin (added, binary)\n\nnote: binary files above"
-    assert prompt.end_with?("only filenames were sent.\n\ndiff:\n```\n(no text-file diffs)\n```\n")
-    assert render_prompt(["a.py"], "D\n").end_with?("files:\n  a.py\n\ndiff:\n```\nD\n\n```\n")
+    assert_equal "files:\n  a.py (modified)\n  b.bin (added, binary)\n\nnote: binary files above have no diff " \
+                 "content; only filenames were sent.\n\ndiff:\n```\n(no text-file diffs)\n```\n\n" \
+                 "write a commit message for the staged diff above.\n#{rules}\n#{RULES_NO_SCOPE}\n", prompt
+    assert render_prompt(["a.py"], "D\n").start_with?("files:\n  a.py\n\ndiff:\n```\nD\n\n```\n\nwrite")
     stats = scope_stats(["feat(a): x"])
-    assert_includes render_prompt(["a.py"], "D\n", title: true, scopes: stats),
-                    "#{RULES}\n#{RULES_TITLE}\n#{scope_rules(stats)}\n\nfiles:\n"
+    titled = render_prompt(["a.py"], "D\n", title: true, scopes: stats)
+    assert titled.end_with?("above.\n#{rules(title: true)}\n#{scope_rules(stats)}\n")
+    refute_includes titled, RULES_BODY
+    assert_includes rules, RULES_BODY
+  end
+
+  test "render_prompt: the fence outlasts any backtick run in the diff" do
+    assert_equal "```", fence_for("plain `x`")
+    assert_equal "`````", fence_for("+  \"diff:\\n````\\n\"")
+    prompt = render_prompt(["a.rb"], "+x = \"```\"\n")
+    assert_includes prompt, "diff:\n````\n+x = \"```\"\n\n````\n"
+  end
+
+  test "rules: each field in a sentence, glosses never read as a commit subject" do
+    text = rules + scope_rules(scope_stats([]))
+    %w[tag scope subject body].each { |field| refute_match(/(\A|[.\n] *)#{field}: /, text, field) }
+    TAG_GLOSS.each { |tag, gloss| assert_includes text, "  #{tag} -- #{gloss}\n" }
+    refute_match(/\A(#{VALID_TAGS.join("|")}): /, TAG_GLOSS.map { |tag, gloss| "#{tag} -- #{gloss}" }.join("\n"))
   end
 
   test "scope_stats: conventional subjects only, hook-valid scopes only, most used first" do
@@ -1725,9 +1775,11 @@ if ARGV.first == "--test"
     assert_equal MAX_SCOPES_SHOWN, scope_rules(many).scan(/s\d+ \(1\)/).size
   end
 
-  test "commit_schema: scope only when asked" do
-    assert_equal %w[tag scope message], COMMIT_SCHEMA["required"]
-    assert_equal %w[tag message], commit_schema(scope: false)["properties"].keys
+  test "commit_schema: scope and body unless left out, maxLength only when asked" do
+    assert_equal %w[tag scope subject body], COMMIT_SCHEMA["required"]
+    assert_equal %w[tag subject], commit_schema(scope: false, title: true)["properties"].keys
+    refute COMMIT_SCHEMA["properties"]["subject"].key?("maxLength")
+    assert_equal 72, commit_schema(max_subject: 72)["properties"]["subject"]["maxLength"]
   end
 
   test "claude_args: sandbox flags, thinking off by default" do
@@ -1753,9 +1805,9 @@ if ARGV.first == "--test"
              delta("thinking_delta", "thinking", "abc"),
              block_start("text"), delta("text_delta", "text", "hello"),
              block_start("tool_use", "name" => "grep"), delta("input_json_delta", "partial_json", "{}"),
-             ev("type" => "result", "structured_output" => { "tag" => "fix", "message" => "x" })]
+             ev("type" => "result", "structured_output" => { "tag" => "fix", "subject" => "x" })]
     stream = parse_stream(lines, on_phase: ->(phase, _) { phases << phase })
-    assert_equal({ "tag" => "fix", "message" => "x" }, stream.result["structured_output"])
+    assert_equal({ "tag" => "fix", "subject" => "x" }, stream.result["structured_output"])
     assert_equal 10, stream.chars
     assert_equal ["connecting", "waiting for first token", "thinking", "thinking", "responding", "responding",
                   "calling grep", "calling grep", "done"], phases
@@ -1785,8 +1837,8 @@ if ARGV.first == "--test"
   end
 
   test "check_stream: no init refused, sandbox next, then result checks in order" do
-    good = parse_stream(answer({ "tag" => "fix", "message" => "x" }))
-    assert_equal({ "tag" => "fix", "message" => "x" }, check_stream(good))
+    good = parse_stream(answer({ "tag" => "fix", "subject" => "x" }))
+    assert_equal({ "tag" => "fix", "subject" => "x" }, check_stream(good))
 
     leaky = parse_stream([ev(INIT_OK.merge("tools" => %w[StructuredOutput Bash Bash Read]))])
     e = assert_raises(GenerateError) { check_stream(leaky) }
@@ -1804,8 +1856,25 @@ if ARGV.first == "--test"
     end
   end
 
+  test "parse_commit: subject and body, an empty body is none, a spilled subject joins the body" do
+    assert_equal ["feat", "add thing\n\nbecause"], parse_commit("tag" => "feat", "subject" => "add thing", "body" => " because\n")
+    assert_equal ["feat", "add thing"], parse_commit("tag" => "feat", "subject" => "add thing", "body" => "  ")
+    assert_equal ["feat", "add thing\n\nwhy\n\nmore"],
+                 parse_commit("tag" => "feat", "subject" => "add thing\n\nwhy", "body" => "more")
+  end
+
+  test "parse_commit: the tag list written back as a subject is refused" do
+    e = assert_raises(GenerateError) do
+      parse_commit("tag" => "feat", "subject" => "New capability someone could use, fixes behaviour")
+    end
+    assert_equal 'model wrote the tag list back as the subject: "New capability someone could use, fixes behaviour"',
+                 e.message
+    # the short glosses are ordinary words in a real subject.
+    assert_equal ["ci", "run tests only on linux"], parse_commit("tag" => "ci", "subject" => "run tests only on linux")
+  end
+
   test "parse_commit: ok, and repeated tag prefixes stripped" do
-    assert_equal %w[feat add\ thing], parse_commit("tag" => "feat", "message" => "  add thing  ")
+    assert_equal %w[feat add\ thing], parse_commit("tag" => "feat", "subject" => "  add thing  ")
     {
       "chore: add dependency tree notes" => "add dependency tree notes",
       "chore: chore: add dependency tree notes" => "add dependency tree notes",
@@ -1814,17 +1883,17 @@ if ARGV.first == "--test"
       # only a tag followed by a colon counts as a prefix.
       "fixup handling of feat: lines" => "fixup handling of feat: lines",
       "docs: docs site layout" => "docs site layout",
-    }.each { |raw, want| assert_equal ["chore", want], parse_commit("tag" => "chore", "message" => raw), raw }
+    }.each { |raw, want| assert_equal ["chore", want], parse_commit("tag" => "chore", "subject" => raw), raw }
   end
 
   test "parse_commit: bad tag, empty or prefix-only message" do
-    e = assert_raises(GenerateError) { parse_commit("tag" => "nope", "message" => "x") }
+    e = assert_raises(GenerateError) { parse_commit("tag" => "nope", "subject" => "x") }
     assert_equal 'invalid tag from model: "nope"', e.message
-    e = assert_raises(GenerateError) { parse_commit("message" => "x") }
+    e = assert_raises(GenerateError) { parse_commit("subject" => "x") }
     assert_equal "invalid tag from model: null", e.message
     ["", "   ", nil, "chore: ", 3].each do |msg|
-      e = assert_raises(GenerateError) { parse_commit("tag" => "fix", "message" => msg) }
-      assert_equal "empty message from model", e.message
+      e = assert_raises(GenerateError) { parse_commit("tag" => "fix", "subject" => msg, "body" => "why") }
+      assert_equal "empty subject from model", e.message
     end
   end
 
@@ -1868,27 +1937,38 @@ if ARGV.first == "--test"
 
   # --- generate, with fakes ---
 
-  test "generate_message: -t asks for no body and drops one that comes anyway" do
-    claude = FakeClaude.new(answer({ "tag" => "fix", "message" => "patch bug\n\nbecause it broke" }))
+  test "generate_message: -t leaves the body out, and drops one that spills from the subject" do
+    claude = FakeClaude.new(answer({ "tag" => "fix", "subject" => "patch bug\n\nbecause it broke" }))
     env, = fake_env(claude: claude, title: true)
     assert_equal "fix: patch bug", generate_message(env, ["a.py"], "diff-a")
-    assert_includes claude.calls[0].last, RULES_TITLE
+    refute JSON.parse(claude.calls[0][-2])["properties"].key?("body")
+    refute_includes claude.calls[0].last, RULES_BODY
+  end
+
+  test "generate_message: an overlong subject is let through with a warning" do
+    long = "x" * (MAX_SUBJECT + 1)
+    env, _, err = fake_env(claude: FakeClaude.new(answer({ "tag" => "fix", "subject" => long, "body" => "" })))
+    assert_equal "fix: #{long}", generate_message(env, ["a.py"], "d")
+    assert_equal "[auto-commit] subject is #{MAX_SUBJECT + 1} chars, over the #{MAX_SUBJECT} the rules ask for\n", err.string
+    env, _, err = fake_env(claude: FakeClaude.new(answer({ "tag" => "fix", "subject" => "x" * MAX_SUBJECT, "body" => "" })))
+    generate_message(env, ["a.py"], "d")
+    assert_equal "", err.string
   end
 
   test "generate_message: scope from the field, or lifted off the message" do
     scopes = scope_stats(["feat(auto-commit): a", "fix(hooks): b"])
     {
-      { "tag" => "perf", "scope" => "new-bit", "message" => "go faster" } => "perf(new-bit): go faster",
-      { "tag" => "perf", "scope" => "", "message" => "auto-commit: go faster" } => "perf(auto-commit): go faster",
-      { "tag" => "perf", "scope" => "auto-commit", "message" => "auto-commit: go faster" } => "perf(auto-commit): go faster",
-      { "tag" => "perf", "scope" => "hooks", "message" => "auto-commit: go faster" } => "perf(hooks): auto-commit: go faster",
-      { "tag" => "perf", "scope" => "", "message" => "auto-commit:" } => "perf: auto-commit:",
+      { "tag" => "perf", "scope" => "new-bit", "subject" => "go faster" } => "perf(new-bit): go faster",
+      { "tag" => "perf", "scope" => "", "subject" => "auto-commit: go faster" } => "perf(auto-commit): go faster",
+      { "tag" => "perf", "scope" => "auto-commit", "subject" => "auto-commit: go faster" } => "perf(auto-commit): go faster",
+      { "tag" => "perf", "scope" => "hooks", "subject" => "auto-commit: go faster" } => "perf(hooks): auto-commit: go faster",
+      { "tag" => "perf", "scope" => "", "subject" => "auto-commit:" } => "perf: auto-commit:",
     }.each do |obj, want|
       env, = fake_env(claude: FakeClaude.new(answer(obj)))
       assert_equal want, generate_message(env, ["a.py"], "d", scopes: scopes), obj.inspect
     end
 
-    claude = FakeClaude.new(answer({ "tag" => "fix", "scope" => "two words", "message" => "x" }))
+    claude = FakeClaude.new(answer({ "tag" => "fix", "scope" => "two words", "subject" => "x" }))
     env, _, err = fake_env(claude: claude)
     assert_equal "fix: x", generate_message(env, ["a.py"], "d", scopes: scopes)
     assert_equal "[auto-commit] dropped scope \"two words\" from model: only a-z 0-9 . _ - allowed\n", err.string
@@ -1897,7 +1977,7 @@ if ARGV.first == "--test"
   end
 
   test "compose: recent history read for scopes, unless -s" do
-    model_says = { "tag" => "feat", "scope" => "x", "message" => "y" }
+    model_says = { "tag" => "feat", "scope" => "x", "subject" => "y" }
     git = FakeGit.new(staged: ["a.py"], diff: "d", subjects: ["feat(x): a"])
     env, _, err = fake_env(git: git, claude: FakeClaude.new(answer(model_says)), verbose: 1)
     assert_equal "feat(x): y", compose(env)
@@ -1935,23 +2015,23 @@ if ARGV.first == "--test"
     lines = [stream_event_line("message_start"), block_start("thinking"), delta("thinking_delta", "thinking", "hmm"),
              stream_event_line("content_block_stop"),
              block_start("thinking"), delta("thinking_delta", "thinking", ""), stream_event_line("content_block_stop")] +
-            answer({ "tag" => "fix", "message" => "x" })
+            answer({ "tag" => "fix", "subject" => "x" })
     env, _, err = fake_env(claude: FakeClaude.new(lines), verbose: 2)
     ask_claude(env, "p")
     log = err.string
     assert_equal 1, log.scan(/^\[auto-commit claude\] thinking$/).size
     assert_equal ["hmm"], log.scan(/^\[auto-commit claude\] thinking:\n(.*)$/).flatten
     assert_match(/^\[auto-commit claude\] done in \d+\.\ds \(15 in \[10 fresh, 5 cache read\], 7 out\)$/, log)
-    assert_match(/^\[auto-commit claude\] structured_output: \{"tag":"fix","message":"x"\}$/, log)
+    assert_match(/^\[auto-commit claude\] structured_output: \{"tag":"fix","subject":"x"\}$/, log)
     refute_match(/prompt \(/, log)
   end
 
   test "ask_claude: token cap warns without -v, stderr shows at -vvv" do
-    claude = FakeClaude.new(answer({ "tag" => "fix", "message" => "x" }, result: { "stop_reason" => "max_tokens" }), stderr: "noise")
+    claude = FakeClaude.new(answer({ "tag" => "fix", "subject" => "x" }, result: { "stop_reason" => "max_tokens" }), stderr: "noise")
     env, _, err = fake_env(claude: claude)
     ask_claude(env, "p")
     assert_equal "[auto-commit claude] output hit the token cap; the message may be truncated\n", err.string
-    env, _, err = fake_env(claude: FakeClaude.new(answer({ "tag" => "fix", "message" => "x" }), stderr: "noise"), verbose: 3)
+    env, _, err = fake_env(claude: FakeClaude.new(answer({ "tag" => "fix", "subject" => "x" }), stderr: "noise"), verbose: 3)
     ask_claude(env, "PROMPT")
     assert_match(/^\[auto-commit claude\] prompt \(6 chars\):\nPROMPT$/, err.string)
     assert_match(/^\[auto-commit claude\] stderr:\nnoise$/, err.string)
@@ -1973,9 +2053,9 @@ if ARGV.first == "--test"
   end
 
   test "ask_server: model from the server's list unless given, summary under -v" do
-    server = FakeServer.new([completion({ "tag" => "fix", "message" => "x" })], models: %w[a b])
+    server = FakeServer.new([completion({ "tag" => "fix", "subject" => "x" })], models: %w[a b])
     env, _, err = fake_env(server: server, base_url: "http://h/v1", verbose: 2)
-    assert_equal({ "tag" => "fix", "message" => "x" }, ask_server(env, "PROMPT"))
+    assert_equal({ "tag" => "fix", "subject" => "x" }, ask_server(env, "PROMPT"))
     assert_equal [:models], server.calls[0]
     body = server.calls[1][1]
     assert_equal ["a", SERVER_MAX_TOKENS, SYSTEM_PROMPT, "PROMPT"],
@@ -1984,9 +2064,9 @@ if ARGV.first == "--test"
     log = err.string
     assert_includes log, "[auto-commit server] model: a (first of 2 listed)\n"
     assert_match(/^\[auto-commit server\] done in \d+\.\ds \(12 in, 3 out\)$/, log)
-    assert_includes log, "[auto-commit server] reply: {\"tag\":\"fix\",\"message\":\"x\"}\n"
+    assert_includes log, "[auto-commit server] reply: {\"tag\":\"fix\",\"subject\":\"x\"}\n"
 
-    server = FakeServer.new([completion({ "tag" => "fix", "message" => "x" })])
+    server = FakeServer.new([completion({ "tag" => "fix", "subject" => "x" })])
     env, = fake_env(server: server, base_url: "http://h/v1", model: "given")
     ask_server(env, "p")
     assert_equal [[:chat, "given"]], server.calls.map { |name, b| [name, b["model"]] }
@@ -1997,7 +2077,7 @@ if ARGV.first == "--test"
   end
 
   test "ask_server: a refused json_schema retries as json_object, other failures don't" do
-    ok = completion({ "tag" => "fix", "message" => "x" })
+    ok = completion({ "tag" => "fix", "subject" => "x" })
     [HTTPError.new(422, "{}"), HTTPError.new(500, '{"error":{"message":"response_format: wants text or json_object"}}')].each do |refusal|
       server = FakeServer.new([refusal, ok])
       env, = fake_env(server: server, base_url: "http://h/v1", model: "m")
@@ -2036,7 +2116,7 @@ if ARGV.first == "--test"
 
   # --- run, with fakes ---
 
-  OK = { "tag" => "feat", "message" => "add thing\n\nbecause" }.freeze
+  OK = { "tag" => "feat", "subject" => "add thing", "body" => "because" }.freeze
 
   test "run: enter commits, e commits through the editor, t commits the subject alone" do
     [["\n", ["feat: add thing\n\nbecause"]], ["e\n", ["feat: add thing\n\nbecause", :edit]],
@@ -2143,7 +2223,7 @@ if ARGV.first == "--test"
     assert_equal "\n", out.string
     assert_equal "[auto-commit] aborted.\n", err.string
 
-    env, _, err = fake_env(git: FakeGit.new(staged: ["a.py"]), claude: FakeClaude.new(answer({ "tag" => "nope", "message" => "x" })))
+    env, _, err = fake_env(git: FakeGit.new(staged: ["a.py"]), claude: FakeClaude.new(answer({ "tag" => "nope", "subject" => "x" })))
     assert_equal 1, run(env)
     assert_equal "[auto-commit] invalid tag from model: \"nope\"\n", err.string
 
@@ -2430,9 +2510,9 @@ if ARGV.first == "--test"
   end
 
   test "ask_claude: stops reading at the result event" do
-    late = ev("type" => "result", "structured_output" => { "tag" => "docs", "message" => "late" })
-    env, = fake_env(claude: FakeClaude.new(answer({ "tag" => "fix", "message" => "x" }) + [late]))
-    assert_equal({ "tag" => "fix", "message" => "x" }, ask_claude(env, "p"))
+    late = ev("type" => "result", "structured_output" => { "tag" => "docs", "subject" => "late" })
+    env, = fake_env(claude: FakeClaude.new(answer({ "tag" => "fix", "subject" => "x" }) + [late]))
+    assert_equal({ "tag" => "fix", "subject" => "x" }, ask_claude(env, "p"))
   end
 
   test "server: over real http -- paths, bearer, json both ways" do
@@ -2481,7 +2561,7 @@ if ARGV.first == "--test"
     in_repo do |dir|
       File.write("hello.txt", "hello\n")
       sh("git", "add", "--", "hello.txt")
-      bin = fake_claude_bin(dir, "cat <<'EOF'\n#{answer({ "tag" => "feat", "scope" => "", "message" => "greet the world" }).join("\n")}\nEOF")
+      bin = fake_claude_bin(dir, "cat <<'EOF'\n#{answer({ "tag" => "feat", "scope" => "", "subject" => "greet the world" }).join("\n")}\nEOF")
       cfg = default_cfg.merge(yes: true)
       out = StringIO.new
       env = Env.new(git: Git.new, claude: Claude.new(bin: bin), log: Log.new(io: StringIO.new),
@@ -2500,7 +2580,7 @@ if ARGV.first == "--test"
     in_repo do
       File.write("hello.txt", "hello\n")
       sh("git", "add", "--", "hello.txt")
-      reply = JSON.generate(completion({ "tag" => "feat", "scope" => "", "message" => "greet the world" }))
+      reply = JSON.generate(completion({ "tag" => "feat", "scope" => "", "subject" => "greet the world" }))
       with_http_stub([[200, '{"data":[{"id":"m1"}]}'], [200, reply]]) do |url, requests|
         env = Env.new(git: Git.new, claude: FakeClaude.new, server: OpenAICompat.new(url, api_key: nil),
                       log: Log.new(io: StringIO.new), cfg: default_cfg.merge(yes: true, base_url: url),
