@@ -180,6 +180,12 @@ fire_patch() {
     [ "$status" -eq 0 ]
 }
 
+@test "the denial is a REWRITE that names /tmp/ai" {
+    run fire "cmd > /tmp/foo.sh"
+    [ "$status" -eq 2 ]
+    [[ "$output" == REWRITE:*"/tmp/ai/"* ]]
+}
+
 # -- known gaps (xfail) -------------------------------------------------
 # documented TODOs in the hook -- need real shell parsing. each asserts the
 # IDEAL verdict and is skipped; drop the skip once the hook handles it.

@@ -117,7 +117,7 @@ fi
 
 if ((${#bad[@]})); then
     {
-        printf 'BLOCKED: ai scratch files in /tmp must live under /tmp/ai/:\n\n'
+        printf 'REWRITE: ai scratch files in /tmp must live under /tmp/ai/:\n\n'
         for t in "${bad[@]}"; do printf '    %s\n' "$t"; done
         printf '\nput it under /tmp/ai/ instead, e.g. /tmp/ai/<name>.\n'
         printf 'for mktemp: mktemp -p /tmp/ai. (reads of existing /tmp files are fine.)\n'

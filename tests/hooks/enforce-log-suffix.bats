@@ -90,3 +90,9 @@ fire() {
         [ "$status" -eq 0 ] || { echo "blocked: $c"; return 1; }
     done
 }
+
+@test "the denial is a REWRITE that names the .log suffix" {
+    run fire "cmd > /tmp/ai/log/foo.txt"
+    [ "$status" -eq 2 ]
+    [[ "$output" == REWRITE:*".log"* ]]
+}

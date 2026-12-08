@@ -2223,3 +2223,41 @@ Generated with [Claude Code](https://claude.com/claude-code)'"
     AGENT_UNFENCE=branch,push,pr,issue,labels,remote,gh-token,meta run fire "git cherry-pick main..dev"
     [ "$status" -eq 2 ]
 }
+
+# -- denial tiers ---------------------------------------------------------
+# each case is <capability>|<command>.
+
+@test "a denial that names an allowed form of the same action is a REWRITE" {
+    local c
+    for c in \
+        '|git add .' \
+        '|git restore .' \
+        '|git checkout -- .' \
+        '|git rm -r build' \
+        'push|git push origin $(git branch --show-current)' \
+        'branch|git switch $b' \
+        'pr|gh pr create --title "add a thing" --body "text"' \
+        'pr|gh pr create --title "feat: x" --body "Generated with a robot"' \
+        'pr|gh pr create --title "feat: x" --body-file notes.md' \
+        'issue|gh issue create --title "x" --body "$(date)"'; do
+        AGENT_UNFENCE=${c%%|*} run fire "${c#*|}"
+        [ "$status" -eq 2 ] || { echo "allowed: $c"; false; }
+        [[ "$output" == REWRITE:* ]] || { echo "not a rewrite: $c -> $output"; false; }
+    done
+}
+
+@test "a denial that needs the user or a capability stays BLOCKED" {
+    local c
+    for c in \
+        '|git push origin main' \
+        '|git reset --hard HEAD' \
+        '|git checkout .' \
+        '|gh pr create --title "feat: x" --body "text"' \
+        'push|git push --force origin main' \
+        'pr|gh pr create -R other/repo --title "feat: x" --body "text"' \
+        'pr|gh pr edit 1 --add-reviewer someone'; do
+        AGENT_UNFENCE=${c%%|*} run fire "${c#*|}"
+        [ "$status" -eq 2 ] || { echo "allowed: $c"; false; }
+        [[ "$output" == BLOCKED:* ]] || { echo "not blocked: $c -> $output"; false; }
+    done
+}

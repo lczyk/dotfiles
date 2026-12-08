@@ -40,7 +40,7 @@ done < <(printf '%s' "$COMMAND" | grep -oE -- "$PAT_LOGPATH")
 
 if ((${#bad[@]})); then
     {
-        printf 'BLOCKED: files under /tmp/ai/log/ must end in .log:\n\n'
+        printf 'REWRITE: files under /tmp/ai/log/ must end in .log:\n\n'
         for t in "${bad[@]}"; do printf '    %s\n' "$t"; done
         printf '\nrename so the final component ends in .log, e.g. /tmp/ai/log/<name>.log\n'
     } >&2

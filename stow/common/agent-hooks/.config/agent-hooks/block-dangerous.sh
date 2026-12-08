@@ -360,7 +360,7 @@ _unfenced history || check "$HISTORY_REASON" "${HISTORY_PATTERNS[@]}"
 while IFS= read -r cmd; do
     args=" ${cmd#git add} "
     printf '%s' "${args//[\"\']/}" | grep -qE -- "$GIT_ADD_WIDE_RE" || continue
-    echo "BLOCKED: $GIT_ADD_REASON" >&2
+    echo "REWRITE: $GIT_ADD_REASON" >&2
     exit 2
 done < <(_git_cmds add)
 
@@ -516,7 +516,7 @@ while IFS= read -r seg; do
         continue
     fi
     if ! paths_concrete "$args"; then
-        echo "BLOCKED: \`git restore\` discards more than named files. \`git restore <explicit-file-paths>\` is allowed -- no \`.\`, globs, dirs, or --source." >&2
+        echo "REWRITE: \`git restore\` discards more than named files. \`git restore <explicit-file-paths>\` is allowed -- no \`.\`, globs, dirs, or --source." >&2
         exit 2
     fi
 done < <(_git_cmds restore)
@@ -565,7 +565,7 @@ if _unfenced branch; then
         [[ "$cmd" == "git switch"* ]] && verb=switch
         bad=$(_switch_ok "${cmd#git "$verb"}") && continue
         if _expands "$bad"; then
-            echo "BLOCKED: \`$bad\` $BRANCH_EXPANSION_REASON" >&2
+            echo "REWRITE: \`$bad\` $BRANCH_EXPANSION_REASON" >&2
         else
             echo "BLOCKED: \`git $verb $bad\`: $BRANCH_LIFT_REASON" >&2
         fi
@@ -583,7 +583,7 @@ while IFS= read -r seg; do
     args=$(printf '%s' "${seg#git checkout}" | sed -E 's/^( (-q|--quiet))+( |$)/ /')
     [[ "$args" == " -- "* ]] && paths_concrete "${args# -- }" && continue
     if [[ "$args" == *" -- "* ]]; then
-        echo "BLOCKED: $CHECKOUT_PATH_REASON" >&2
+        echo "REWRITE: $CHECKOUT_PATH_REASON" >&2
     else
         echo "BLOCKED: $BRANCH_REASON" >&2
     fi
@@ -608,7 +608,7 @@ while IFS= read -r cmd; do
     args=" ${cmd#git rm} "
     printf '%s' "$args" | grep -qE -- " (--cached|-n|--dry-run) " && continue
     paths_concrete "$args" && continue
-    echo "BLOCKED: \`git rm\` past named files deletes local edits or sweeps a tree. \`git rm <explicit-file-paths>\` is allowed -- no -f, -r, \`.\`, globs or dirs." >&2
+    echo "REWRITE: \`git rm\` past named files deletes local edits or sweeps a tree. \`git rm <explicit-file-paths>\` is allowed -- no -f, -r, \`.\`, globs or dirs." >&2
     exit 2
 done < <(_git_cmds rm)
 
@@ -781,7 +781,7 @@ while IFS= read -r seg; do
         exit 2
     fi
     if echo "$args" | grep -qE -- "$PUSH_SUBST_RE"; then
-        echo "BLOCKED: git push arguments must be literal (no \$(...), backticks or variables); git push origin HEAD names the current branch" >&2
+        echo "REWRITE: git push arguments must be literal (no \$(...), backticks or variables); git push origin HEAD names the current branch" >&2
         exit 2
     fi
 done < <(_git_cmds push)
@@ -817,6 +817,12 @@ _gh_text_block() {
     exit 2
 }
 
+# for text the capability covers, in a form this policy rejects.
+_gh_text_rewrite() {
+    echo "REWRITE: $1" >&2
+    exit 2
+}
+
 # _gh_text <what: pr|issue> <sub: create|edit> <bool-shorts> <conventional-title: 0|1> <strict-flags: 0|1>
 # the capability named after <what> covers the text; labels on an edit come
 # from the labels capability, or from pr for a PR.
@@ -841,16 +847,16 @@ _gh_text() {
             _gh_text_block "gh $what $sub targets the current repo -- no -R / --repo"
         fi
         if echo "$seg" | grep -qE -- " --recover"; then
-            _gh_text_block "--recover replays a title and body this policy cannot read -- pass them explicitly"
+            _gh_text_rewrite "--recover replays a title and body this policy cannot read -- pass them explicitly"
         fi
         if [ "$conventional" = 1 ] && echo "$seg" | grep -qE -- " (${sp}t|--title)" && ! echo "$seg" | grep -qE -- "$title_re"; then
-            _gh_text_block "PR title must open with a lowercase conventional commits prefix (feat:, fix:, docs:, ...) -- inline, or on the first line of a quoted heredoc"
+            _gh_text_rewrite "PR title must open with a lowercase conventional commits prefix (feat:, fix:, docs:, ...) -- inline, or on the first line of a quoted heredoc"
         fi
         if echo "$seg" | grep -qE -- " (${sp}F|--body-file)"; then
             bodyfile=$(printf '%s' "$seg" | sed -E "s/.* (${sp}F|--body-file)[= ]?[\"']?([^\"' ]*).*/\2/")
-            [[ "$bodyfile" == /* && -f "$bodyfile" && -r "$bodyfile" ]] || _gh_text_block "body file must be an absolute path to a readable regular file (got '${bodyfile}')"
-            grep -qiE -- "$GH_TEXT_ATTRIBUTION_RE" "$bodyfile" && _gh_text_block "body file carries agent attribution (Co-Authored-By / Generated with) -- drop it"
-            LC_ALL=C grep -qE -- "$GH_TEXT_NON_ASCII_RE" "$bodyfile" && _gh_text_block "body file must be ascii only"
+            [[ "$bodyfile" == /* && -f "$bodyfile" && -r "$bodyfile" ]] || _gh_text_rewrite "body file must be an absolute path to a readable regular file (got '${bodyfile}')"
+            grep -qiE -- "$GH_TEXT_ATTRIBUTION_RE" "$bodyfile" && _gh_text_rewrite "body file carries agent attribution (Co-Authored-By / Generated with) -- drop it"
+            LC_ALL=C grep -qE -- "$GH_TEXT_NON_ASCII_RE" "$bodyfile" && _gh_text_rewrite "body file must be ascii only"
         fi
     done < <(printf '%s' "$COMMAND" | grep -oE -- "$seg_re")
     # title, body and labels only, each behind its capability: with the
@@ -873,9 +879,9 @@ _gh_text() {
         done < <(_strip_quoted_heredocs "$COMMAND" | sed -E "s/${GH_TEXT_QUOTED_RE}//g" | grep -oE -- "$seg_re")
     fi
     printf '%s' "$COMMAND" | grep -qE -- "$GH_TEXT_ENV_RE" && _gh_text_block "gh env overrides (GH_REPO, GH_HOST, GH_TOKEN, ...) are not yours"
-    _strip_quoted_heredocs "$COMMAND" | sed -E "s/${GH_TEXT_HEREDOC_RE}//g" | grep -qE -- "$GH_TEXT_SUBST_RE" && _gh_text_block "gh $what $sub text must be literal -- no \$(...), backticks or variables; put the title or body in a quoted heredoc (\$(cat <<'EOF' ... EOF)), where backticks and \$ are plain text"
-    printf '%s' "$COMMAND" | grep -qiE -- "$GH_TEXT_ATTRIBUTION_RE" && _gh_text_block "text carries agent attribution (Co-Authored-By / Generated with) -- drop it"
-    printf '%s' "$COMMAND" | LC_ALL=C grep -qE -- "$GH_TEXT_NON_ASCII_RE" && _gh_text_block "text must be ascii only (no emoji, em-dash, smart quotes)"
+    _strip_quoted_heredocs "$COMMAND" | sed -E "s/${GH_TEXT_HEREDOC_RE}//g" | grep -qE -- "$GH_TEXT_SUBST_RE" && _gh_text_rewrite "gh $what $sub text must be literal -- no \$(...), backticks or variables; put the title or body in a quoted heredoc (\$(cat <<'EOF' ... EOF)), where backticks and \$ are plain text"
+    printf '%s' "$COMMAND" | grep -qiE -- "$GH_TEXT_ATTRIBUTION_RE" && _gh_text_rewrite "text carries agent attribution (Co-Authored-By / Generated with) -- drop it"
+    printf '%s' "$COMMAND" | LC_ALL=C grep -qE -- "$GH_TEXT_NON_ASCII_RE" && _gh_text_rewrite "text must be ascii only (no emoji, em-dash, smart quotes)"
 }
 
 _gh_text pr    create dfw 1 0
