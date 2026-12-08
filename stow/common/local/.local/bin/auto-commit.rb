@@ -535,8 +535,8 @@ Env = Struct.new(:git, :claude, :server, :log, :cfg, :out, :input, keyword_init:
 # prompt; without them the model gets the bare words and has to guess.
 TAG_GLOSS = {
   "feat" => "new capability someone could use",
-  "fix" => "corrects behaviour that was wrong",
-  "docs" => "documentation or comments only",
+  "fix" => "corrects something that was wrong, including code that would break once used",
+  "docs" => "prose for readers only (docs, readmes, explanatory comments). commented-out code is code",
   "test" => "tests only",
   "refactor" => "restructures code without changing what it does",
   "chore" => "anything else (deps, tooling, config, formatting, build files)",
@@ -569,12 +569,15 @@ SCOPE_HABIT = 0.25
 # enforces it) and claude gets a warning after the fact.
 MAX_SUBJECT = 72
 
-# -t leaves the body field out, so there is nothing to write one into.
+# -t leaves the body field out, so there is nothing to write one into. the
+# model writes the fields in this order, so the subject comes first: a tag
+# picked before the change is put into words goes by what the lines look like
+# (a commented-out line -> docs) rather than what the change does.
 def commit_schema(scope: true, title: false, max_subject: nil)
-  props = { "tag" => { "type" => "string", "enum" => VALID_TAGS } }
-  props["scope"] = { "type" => "string" } if scope
-  props["subject"] = max_subject ? { "type" => "string", "maxLength" => max_subject } : { "type" => "string" }
+  props = { "subject" => max_subject ? { "type" => "string", "maxLength" => max_subject } : { "type" => "string" } }
   props["body"] = { "type" => "string" } unless title
+  props["tag"] = { "type" => "string", "enum" => VALID_TAGS }
+  props["scope"] = { "type" => "string" } if scope
   { "type" => "object", "properties" => props, "required" => props.keys, "additionalProperties" => false }
 end
 
@@ -586,6 +589,7 @@ COMMIT_SCHEMA = commit_schema.freeze
 # reason -- echoed back, that line is a commit subject the hook would accept.
 RULES_TAG = "the tag field is exactly one of these (tag -- what it covers):\n" +
             TAG_GLOSS.map { |tag, gloss| "  #{tag} -- #{gloss}\n" }.join +
+            "pick it by what the change is for, not by the kind of file or lines it touches, and " \
             "pick the narrowest one that covers the whole diff. chore is the fallback when nothing " \
             "narrower fits, not a tie-breaker. the tag never goes in the subject."
 RULES_SUBJECT = "the subject field is one line in the imperative, with no trailing period, at most " \
@@ -602,7 +606,7 @@ RULES_PROSE = "avoid filler/marketing words (robust, seamless, leverage, crucial
 RULES_STYLE = "write lowercase and casual, in british english."
 
 def rules(title: false)
-  [RULES_TAG, RULES_SUBJECT, (RULES_BODY unless title), RULES_PROSE, RULES_STYLE].compact.join(" ")
+  [RULES_SUBJECT, (RULES_BODY unless title), RULES_TAG, RULES_PROSE, RULES_STYLE].compact.join(" ")
 end
 
 # -s: without a scope field the model tends to write one into the subject.
@@ -1753,6 +1757,8 @@ if ARGV.first == "--test"
     text = rules + scope_rules(scope_stats([]))
     %w[tag scope subject body].each { |field| refute_match(/(\A|[.\n] *)#{field}: /, text, field) }
     TAG_GLOSS.each { |tag, gloss| assert_includes text, "  #{tag} -- #{gloss}\n" }
+    # same order as the schema: the change in words first, then its tag.
+    assert_operator rules.index(RULES_SUBJECT), :<, rules.index(RULES_TAG)
     refute_match(/\A(#{VALID_TAGS.join("|")}): /, TAG_GLOSS.map { |tag, gloss| "#{tag} -- #{gloss}" }.join("\n"))
   end
 
@@ -1776,8 +1782,8 @@ if ARGV.first == "--test"
   end
 
   test "commit_schema: scope and body unless left out, maxLength only when asked" do
-    assert_equal %w[tag scope subject body], COMMIT_SCHEMA["required"]
-    assert_equal %w[tag subject], commit_schema(scope: false, title: true)["properties"].keys
+    assert_equal %w[subject body tag scope], COMMIT_SCHEMA["required"]
+    assert_equal %w[subject tag], commit_schema(scope: false, title: true)["properties"].keys
     refute COMMIT_SCHEMA["properties"]["subject"].key?("maxLength")
     assert_equal 72, commit_schema(max_subject: 72)["properties"]["subject"]["maxLength"]
   end
