@@ -63,6 +63,8 @@ ui = auto
 
 [branch]
 sort = -committerdate
+# track a start point only when it is the new branch's remote namesake
+autoSetupMerge = simple
 
 [tag]
 sort = version:refname
