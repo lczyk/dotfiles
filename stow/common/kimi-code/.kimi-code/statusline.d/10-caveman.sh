@@ -27,7 +27,6 @@ case "$mode" in
     lite)      badge "c"  ;;
     ultra)     badge "C!" ;;
     commit)    badge "Cc" ;;
-    compress)  badge "Cp" ;;
     off)       badge "x"  ;;
     *)         badge "C"  ;;
 esac

@@ -10,7 +10,7 @@ const {
   VALID_MODES,
 } = require('./caveman-config');
 
-const INDEPENDENT_MODES = new Set(['commit', 'compress']);
+const INDEPENDENT_MODES = new Set(['commit']);
 const flagPath = getStatePath();
 
 function clearFlag() {
@@ -50,10 +50,11 @@ try {
 
     if (['/caveman-commit', '/skill:caveman-commit'].includes(command)) {
       mode = 'commit';
-    } else if (['/caveman-compress', '/caveman:caveman-compress', '/skill:caveman-compress'].includes(command)) {
-      mode = 'compress';
     } else if (['/caveman', '/caveman:caveman', '/skill:caveman'].includes(command)) {
-      if (!argument) mode = getDefaultMode();
+      if (!argument) {
+        const def = getDefaultMode();
+        mode = (def && def !== 'off' && !INDEPENDENT_MODES.has(def)) ? def : 'full';
+      }
       else if (['off', 'stop', 'disable'].includes(argument)) mode = 'off';
       else if (VALID_MODES.includes(argument) && !INDEPENDENT_MODES.has(argument)) mode = argument;
     }

@@ -12,7 +12,7 @@
 //      - ~/.config/agent-modes/caveman.json (macOS / Linux fallback)
 //      - %APPDATA%\agent-modes\caveman.json (Windows fallback)
 //   3. Legacy caveman config (for migration only)
-//   4. 'full'
+//   4. 'off'
 
 const fs = require('fs');
 const path = require('path');
@@ -21,7 +21,7 @@ const { safeWriteFlag: sharedWriteFlag, readFlagRaw: sharedReadFlagRaw } = requi
 
 const VALID_MODES = [
   'off', 'lite', 'full', 'ultra',
-  'commit', 'compress'
+  'commit'
 ];
 
 function getAgentConfigHome() {
@@ -75,7 +75,7 @@ function getDefaultMode() {
   }
 
   // 3. Default
-  return 'full';
+  return 'off';
 }
 
 // flag io is symlink-safe -- see ./flag-io.js.

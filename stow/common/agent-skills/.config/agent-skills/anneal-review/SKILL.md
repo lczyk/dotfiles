@@ -5,76 +5,74 @@ description: get a second opinion on your work from another model -- once, in a 
 
 # anneal-review
 
-ask a second model to look for things you missed. it is another set of eyes, not an oracle. it might have less context than you do, and it may be confidently wrong. treat every finding as a lead. check it against the work, validate it when you can, and reject it when it doesn't hold up.
+ask a second model to look for things you missed. it is another set of eyes, not an oracle -- it may have less context than you and can be confidently wrong. treat every finding as a lead, check it against the work, validate it where you can, and reject it when it doesn't hold up.
 
-repeated passes from a cheaper model usually catch most blind spots. in an annealed review, one pass from a stronger model helps break the loop out of whatever assumptions the cheaper rounds settled on.
+repeated passes from a cheaper model catch most blind spots. in an annealed review, one pass from a stronger model breaks the loop out of whatever assumptions the cheaper rounds settled on.
 
 ## concepts
 
-- **you** are the agent using this skill. you own the work, have the most context, and decide which findings are real.
-- a **weak reviewer** is a cheaper second model used for repeated passes. its value is a different perspective, not automatic correctness.
-- a **strong reviewer** is a more capable, more expensive second model. it gets one pass per <ANNEAL> to challenge whatever the weak rounds converged on.
-- a **round** is one call to a reviewer with the current prompt, followed by your assessment of its findings.
-- **<CHECK>** runs one weak round, weighs the findings, and stops.
-- **<LOOP>** runs weak rounds until one produces nothing new.
-- **<ANNEAL>** runs weak rounds until one produces nothing new, adds one strong round, then resumes weak rounds until one produces nothing new again.
+- **you** own the work, hold the most context, and decide which findings are real.
+- **weak reviewer** a cheaper second model for repeated passes.
+- **strong reviewer** a more capable second model, given one pass per <ANNEAL> to challenge where the weak rounds converged.
+- **round** one reviewer call with the current prompt, followed by your assessment.
+- **<CHECK>** one weak round, weigh findings, stop.
+- **<LOOP>** weak rounds until one brings nothing new.
+- **<ANNEAL>** weak rounds until one brings nothing new, then one strong round -- if it changes anything, resume weak rounds until one brings nothing new again (see `when to stop`).
 
-choose <CHECK>, <LOOP> or <ANNEAL> from the user's wording. if they give a round count or stop rule, use that instead of the defaults below.
+pick <CHECK>, <LOOP> or <ANNEAL> from the user's wording, honouring any explicit round count or stop rule instead of these defaults.
 
 ## the reviewers
 
-the user may tell you how to call the reviewer, which model to use, and what settings it needs. <ANNEAL> requires both a weak and a strong reviewer. if the user doesn't say how to call one, ask before the first round rather than guessing a tool. if they leave the model open, choose one that fits the role and name it in the final report.
+the user may specify the reviewer tool, models and settings. <ANNEAL> needs both a weak and a strong reviewer. if the user didn't say how to call one, ask before the first round rather than guessing a tool. if they left models open, pick ones that fit the roles and name them in the final report.
 
-however the reviewer is called, every round follows four rules:
+every round follows four rules:
 
-- **read only** the reviewer may inspect files and run read-only commands, but must never edit anything.
-- **fresh** start a new session with no memory of earlier rounds.
-- **saved** write the prompt and reply to files so the rounds can be compared and the user can inspect them.
-- **bounded** a round may take several minutes, so run it in the background with a timeout and keep working while it runs.
+- **read only** inspect files and run read-only commands, never edit anything.
+- **fresh** new session with no memory of earlier rounds.
+- **saved** save each round's prompt and reply separately (e.g. `round-N-prompt.md` and `round-N-reply.md` in a per-review dir) so rounds stay inspectable and concurrent reviews don't collide.
+- **bounded** run in the background with a timeout and keep working while it runs.
 
-if a call fails, tell the user and ask what to do instead of silently switching reviewers. separate pieces of work may run side by side, each with its own prompt and loop.
+if a call fails, tell the user and ask what to do instead of silently switching reviewers. separate pieces of work may run side by side with separate prompts and loops.
 
 ## the prompt
 
-keep one prompt per piece of work and update it between rounds. this order tends to work well:
+keep one prompt per piece of work, updating scope or settled decisions between rounds while keeping each round blind (never include earlier round findings or verdicts in the prompt). this order works well:
 
-- **context** say what is under review, describe the project in one line, and include _"read only, do not edit any file"_.
-- **reading order** list the files under review first, followed by the files they depend on.
-- **the job** say _"you are a blind spot detector"_, then spell out which findings matter here: something false, ambiguous or contradictory; an unhandled case; a security or correctness hole; something that won't work as written; or a simpler way to get the same result.
-- **scope** ask first whether this is the smallest thing that does the job. constraints already stated by the work are accepted limits, not gaps to fill.
-- **settled decisions** list the choices the user has already made, followed by _"these are settled. do not argue with them. only flag places where the work fails to carry them out"_.
+- **context** what is under review, a one-line project summary, and _"read only, do not edit any file"_.
+- **reading order** files under review first, then the files they depend on.
+- **the job** _"you are a blind spot detector"_, then list what matters: anything false, ambiguous or contradictory, an unhandled case, a security or correctness hole, something that won't work as written, or a simpler way to get the same result.
+- **scope** ask first whether this is the smallest thing that does the job. stated constraints are accepted limits, not gaps to fill.
+- **settled decisions** list choices the user already made, followed by _"these are settled. do not argue with them. only flag places where the work fails to carry them out"_.
 - **output** ask for _"a numbered list, most severe first. for each finding, give its location, the concrete failure, and the smallest fix. no style notes and no praise. say `no findings` if there are none."_
 
 ## weigh, don't obey
 
-treat findings as leads, not instructions. for each one:
+for each finding:
 
-1. check what it cites. if the cited material doesn't support the claim, reject the finding.
-2. validate it with a test or command where possible instead of relying on reasoning alone.
-3. if the finding is real, look for the smallest clean fix rather than automatically taking the reviewer's suggestion.
+1. verify what it cites -- reject if the cited material doesn't support the claim.
+2. validate with a test or command where possible instead of reasoning alone.
+3. when real, apply the smallest clean fix rather than blindly adopting the reviewer's proposal.
 
-then either fix it or reject it. if it would change a settled decision or widen the scope, take it to the user instead of folding it into the work.
-
-don't let the review grow the work. a missing limit usually needs one line, not new machinery. if a round's fixes add more than they tighten, stop and say so.
+take findings that would change a settled decision or widen scope to the user instead of folding them in. don't let review grow the work -- if a round's fixes add more than they tighten, stop and say so.
 
 ## when to stop
 
-a round brings nothing new when none of its findings survives your assessment. a round containing only nits, already-fixed issues or previously rejected claims therefore counts as nothing new.
+a round brings nothing new when zero findings survive assessment (nits, already-fixed items and previously rejected claims count as nothing new).
 
-- **<CHECK>** stops after its single round.
-- **<LOOP>** stops at the first weak round that brings nothing new.
-- **<ANNEAL>** stops if the strong round brings nothing new, or at the first weak round after it that brings nothing new. use only one strong round unless the user asks for another.
-- **cap** stop after about 10 weak rounds regardless, and report the review as unfinished.
+- **<CHECK>** stops after one round.
+- **<LOOP>** stops at the first weak round with nothing new.
+- **<ANNEAL>** stops if the strong round brings nothing new, or at the first weak round after it with nothing new (one strong round unless asked for more).
+- **cap** stop after ~10 weak rounds regardless and report the review as unfinished.
 
 ## commits
 
-the review doesn't authorise a commit. follow the user's prompt, and put fixes to already-committed work in new commits.
+reviewing does not authorise a commit. follow the user's prompt, and put fixes to already-committed work in new commits.
 
 ## report
 
-when the review ends, give the user a short summary covering:
+summarise briefly:
 
-- the mode, the reviewers and the number of rounds -- if you chose a model yourself, say which one
+- mode, reviewers / models (note any you chose) and round count
 - what changed, grouped by theme rather than finding by finding
 - what you rejected and why, so the user can overrule you
-- anything left for the user: scope questions, conflicts with settled decisions, and unvalidated findings marked as speculative
+- anything left for the user (scope questions, settled-decision conflicts, unvalidated speculative findings)

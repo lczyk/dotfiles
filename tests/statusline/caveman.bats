@@ -56,7 +56,7 @@ write_flag() {
 
 @test "flag modes map to badges when the plugin is enabled" {
     write_settings <<<'{"enabledPlugins":{"caveman@caveman":true}}'
-    for c in full:C lite:c ultra:C! commit:Cc compress:Cp off:x; do
+    for c in full:C lite:c ultra:C! commit:Cc off:x; do
         write_flag "${c%%:*}"
         run bash -c "echo '{}' | '$BADGE'"
         out=$(printf '%s' "$output" | strip_ansi)

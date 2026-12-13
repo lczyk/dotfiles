@@ -49,7 +49,7 @@ if (mode === 'off') {
 safeWriteFlag(flagPath, mode);
 
 // 2. Emit full caveman ruleset, filtered to the active intensity level.
-const INDEPENDENT_MODES = new Set(['commit', 'compress']);
+const INDEPENDENT_MODES = new Set(['commit']);
 
 if (INDEPENDENT_MODES.has(mode)) {
   process.stdout.write('caveman mode active -- level: ' + mode + '. behaviour defined by /caveman-' + mode + ' skill.');

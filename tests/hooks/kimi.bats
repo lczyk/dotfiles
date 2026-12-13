@@ -33,8 +33,13 @@ hook_command() {
     python3 -c 'import sys, tomllib; print(next(h["command"] for h in tomllib.load(open(sys.argv[1], "rb"))["hooks"] if "/" + sys.argv[2] in h["command"]))' "$CONFIG" "$1"
 }
 
-@test "startup emits plain filtered caveman rules and seeds the default" {
+@test "startup is off by default and emits filtered caveman rules when enabled" {
     run activate startup
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [ "$(flag)" = "(none)" ]
+
+    run env CAVEMAN_DEFAULT_MODE=full bash -c 'jq -cn "{source:\"startup\"}" | node "$1"' _ "$ACTIVATE"
     [ "$status" -eq 0 ]
     [[ "$output" == *"caveman mode active -- level: full"* ]] || false
     [[ "$output" == *"drop articles, fragments ok"* ]] || false
@@ -83,7 +88,9 @@ hook_command() {
     [[ "$output" == "caveman mode active (ultra)."* ]]
 }
 
-@test "bare skill command uses the configured default" {
+@test "bare skill command activates full when default is off, or uses configured default" {
+    fire "/skill:caveman" >/dev/null
+    [ "$(flag)" = "full" ]
     export CAVEMAN_DEFAULT_MODE=lite
     fire "/skill:caveman" >/dev/null
     [ "$(flag)" = "lite" ]

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # caveman badge. reads mode flag file, renders short badge.
-# [C] full, [c] lite, [C!] ultra, [Cc] commit, [Cp] compress, [x] off/missing.
+# [C] full, [c] lite, [C!] ultra, [Cc] commit, [x] off/missing.
 #
 # detection: plugin (caveman@caveman in enabledPlugins) OR vendored
 # (hooks referencing caveman-activate / caveman-mode-tracker).
 #
 # state vs badge:
 #   configured      + flag present  -> normal badge per mode
-#   configured      + flag missing  -> [x] (hooks should've written it)
+#   configured      + flag missing  -> [x] (off / inactive)
 #   plugin disabled explicitly      -> [-] (deliberate)
 #   not configured at all           -> [x]
 #   flag says off                   -> [x] (mode off, but hooks are there)
@@ -56,7 +56,6 @@ case "$mode" in
     lite)              badge "c"    ;;
     ultra)             badge "C!"   ;;
     commit)            badge "Cc"   ;;
-    compress)          badge "Cp"   ;;
     off)               badge "x"    ;;
     *)                 badge "C"    ;;  # unknown mode, assume full
 esac

@@ -5,62 +5,53 @@ description: review a test suite for vacuous, duplicate and overlong tests, then
 
 # tighten-tests
 
-make a test suite smaller and easier to read without making it weaker. every test that stays should fail for a reason worth knowing about, and say what it checks in as few lines and assertions as it can.
+make a test suite smaller and clearer without making it weaker. every surviving test should fail for a reason worth knowing about, in as few lines and assertions as it can.
 
-the deliverable is the edited suite plus a short report. if the user only asked for a review ("scope this", "what would you cut"), stop after the report and don't edit.
+deliver the edited suite plus a short report. if the user only asked for a review ("scope this", "what would you cut"), stop after the report without editing.
 
 ## scope
 
-the files the user names, or the tests that cover the code they name. otherwise ask. read the code under test as well as the tests -- you can't tell a vacuous test from a useful one without knowing what the code does.
+use the files or tests covering the code the user names (otherwise ask). read the code under test as well as the tests -- you can't spot vacuous tests without knowing what the code does.
 
 ## process
 
-1. **baseline** run the suite (the project's own target, per the global testing rules). note the test count and the file's line count. if it doesn't pass before you start, stop and say so.
-2. **inventory** list every test with its length, longest first. read all of them before changing any, so you know what each one covers.
-3. **classify** sort each test into keep, trim, merge or drop, using the criteria below. for every merge or drop, name the test that covers the behaviour afterwards. no name -> it stays.
-4. **edit** smallest change that gets there. keep the file's structure, naming and helpers. add a helper only when it removes repetition in 3 or more places, or turns a loop into one readable line.
-5. **verify** run the suite again, twice if anything is timing-sensitive. for each test you rewrote or merged, break the code it guards in a scratch copy and check it fails, then delete the copy.
+1. **baseline** run the suite via the project's check target and note test and line counts. if it fails before you start, stop and say so.
+2. **inventory** list every test by length (longest first) and read all of them before changing any.
+3. **classify** sort each into keep, trim, merge or drop. every merge or drop must name the test covering that behaviour afterwards -- no name means it stays.
+4. **edit** smallest change that gets there, keeping file structure, naming and helpers. add a helper only when it removes repetition in 3+ places or collapses a loop to one readable line.
+5. **verify** rerun the suite (twice if timing-sensitive). for each rewritten or merged test, break the guarded code in a scratch copy to confirm it fails, then delete the copy.
 6. **report** see below.
 
 ## what to cut
 
-- **vacuous** can't fail, or only fails if the language breaks.
-    - a constant compared with a copy of itself, or with the list it was built from.
-    - a value checked against what the code builds it from (schema enum vs the tag list it maps over).
-    - trivial getters, framework behaviour, a mock's own return value.
-    - a test that asserts its own setup.
-- **mirror** claims to keep two things in sync but copies one of them into the test. read the real source instead (the config file, the hook, the spec) so drift actually fails it.
-- **duplicate** the same behaviour checked twice.
-    - logic belongs in one unit test. a higher-level test checks the wiring once, not every case again.
-    - two tests with the same setup and different asserts -> one test.
-    - the same assertion repeated across tests (a char count, a log line) -> keep the one where it's the point.
-- **change detector** asserts the implementation verbatim -- exact log text, flag order, internal call sequences -- where nothing outside depends on it. drop it unless the exact form is a contract: security flags, a wire format, output a user or script reads. say which ones you kept and why.
-- **implied assertions** a precondition the next assertion already proves, a size check before an exact-equality check, two partial `includes` where one equality says it.
-- **too long** setup dominates the test body.
-    - repeated cases -> a table: `[[input, want], ...].each`.
-    - repeated setup -> a helper.
-    - several behaviours in one test -> split it, unless they share the setup and read as one story.
+- **vacuous** can't fail or only tests the language -- a constant compared against itself, schema enum vs the list it maps over, trivial getters, framework behaviour, a mock's own return value, or asserting setup.
+- **mirror** copies a config / hook / spec into the test to keep them in sync -- read the real source instead so drift actually fails.
+- **duplicate** same behaviour tested twice -- unit-test logic once and wire-test higher layers once, merge tests with identical setup and different asserts, keep a repeated assertion only where it's the point.
+- **change detector** asserts verbatim implementation (exact log text, flag order, internal call order) with no external contract -- drop unless exact form is a contract (security flags, wire format, script-parsed output), and note kept ones.
+- **implied assertions** preconditions proven by the next assert, size checks before exact equality, partial `includes` subsumed by equality.
+- **too long** setup dominates -- turn repeated cases into a table (`[[input, want], ...].each`), extract repeated setup, split unrelated behaviours unless they share setup and tell one story.
 
 ## what to keep
 
-- **regression tests** an oddly specific test is often a past bug. check `git log -S` / `git blame` before touching one. if it is a regression test, keep it and mark it with a one-line `REGRESSION: <what broke>` comment if it isn't marked yet -- the failure, not a ticket or PR number. if you can't tell, keep it and list it in the report.
-- **`COVER:` tests** are deliberate. leave them.
-- **edge cases** that look redundant but take a different branch (empty input, unborn repo, non-utf8 bytes, a signal death). one case per branch, not one per example.
-- **slow but real** tests against the real thing (real git, a real subprocess). prefer trimming their asserts over replacing them with fakes.
+- **regression tests** check `git log -S` / `git blame` on oddly specific tests. keep confirmed regressions and mark unmarked ones with a one-line `REGRESSION: <what broke>` (the failure, not a ticket / PR). if unsure, keep and list in the report.
+- **`COVER:` tests** deliberate -- leave them.
+- **distinct edge cases** one case per distinct branch (empty input, unborn repo, non-utf8, signal death), not one per example.
+- **slow but real** real git / subprocess tests -- prefer trimming asserts over swapping in fakes.
 
 ## code under test
 
-tightening tests often exposes dead code. remove code that only tests call, or guards that callers already make unreachable, and note each in the report. anything that changes behaviour is out of scope -- list it instead.
+fix dead test-only code or unreachable guards exposed in scope rather than leaving them "found, not fixed", and list each in the report. behaviour changes stay out of scope -- list those instead.
 
 ## guardrails
 
-- coverage must not drop. every behaviour a deleted test checked has a named test that still checks it.
-- don't weaken an assertion to make a merge fit. if two tests won't merge cleanly, leave them.
-- follow the project's rules for committed files (ascii, comment density, test style). a cleanup is a bad time to bring in new conventions.
-- don't commit unless the prompt says to. a commit gets one category -- `test:` for test-only changes, `refactor:` when production code went too.
+- never drop coverage or weaken an assertion just to force a merge.
+- follow the project's rules for committed files (ascii, comment density, test style) -- don't introduce new conventions during cleanup.
+- don't commit unless asked (one category per commit: `test:` for tests only, `refactor:` when production code changed too).
 
 ## report
 
-- tests before -> after, file lines before -> after, suite status after.
-- grouped by kind (vacuous, mirror, duplicate, change detector, tightened, dead code): what went and where its coverage lives now. one line each.
-- judgement calls: what you kept on purpose (contracts, regression tests you couldn't confirm) and why.
+keep it succinct (no "how it was checked" verification play-by-play):
+
+- tests before -> after, lines before -> after, suite status after.
+- grouped by kind (vacuous, mirror, duplicate, change detector, tightened, dead code): what went and where coverage lives now, one line each.
+- judgement calls kept on purpose (contracts, unconfirmed regressions) and why.

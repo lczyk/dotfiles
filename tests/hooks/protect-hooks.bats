@@ -91,7 +91,7 @@ fire_write() {
     for path in "$HOME/.config/agent-guidance/workflow.md" "$HOME/.config/agent-styles/lofi.md" \
         "$HOME/.config/agent-skills/lofi/SKILL.md" "$HOME/.config/agent-skills/new-skill/SKILL.md" \
         "$HOME/.claude/CLAUDE.md" "$HOME/.claude/subagent-policy.md" \
-        "$HOME/.claude/skills/caveman-compress/SKILL.md" "$HOME/.claude/commands/foo.md" \
+        "$HOME/.claude/skills/x/SKILL.md" "$HOME/.claude/commands/foo.md" \
         "$HOME/.claude/agents/foo.md" "$HOME/.codex/AGENTS.md" "$HOME/.codex/skills/x/SKILL.md" \
         "$HOME/.copilot/copilot-instructions.md" "$HOME/.copilot/skills/x/SKILL.md" \
         "$HOME/.kimi-code/AGENTS.md" "$HOME/.kimi-code/skills/x/SKILL.md" \
@@ -108,7 +108,7 @@ fire_write() {
         "$REPO/stow/common/agent-styles/.config/agent-styles/lofi.md" \
         "$REPO/stow/common/agent-skills/.config/agent-skills/fizz/SKILL.md" \
         "$REPO/stow/common/claude/.claude/subagent-policy.md" \
-        "$REPO/stow/common/claude/.claude/skills/caveman-compress/SKILL.md" \
+        "$REPO/stow/common/claude/.claude/skills/x/SKILL.md" \
         "$REPO/stow/common/codex/.codex/AGENTS.md" \
         "$REPO/stow/common/hax/.config/hax/AGENTS.md" \
         "$REPO/stow/common/hax/.config/hax/config.json" \

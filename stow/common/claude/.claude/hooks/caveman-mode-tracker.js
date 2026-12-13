@@ -11,7 +11,7 @@ const { getDefaultMode, getStatePath, safeWriteFlag, readFlag, VALID_MODES } = r
 
 // Modes handled by their own slash commands (/caveman-commit, etc.) -- not
 // selectable via /caveman <arg>.
-const INDEPENDENT_MODES = new Set(['commit', 'compress']);
+const INDEPENDENT_MODES = new Set(['commit']);
 
 const flagPath = getStatePath();
 
@@ -63,11 +63,10 @@ process.stdin.on('end', () => {
 
       if (cmd === '/caveman-commit') {
         mode = 'commit';
-      } else if (cmd === '/caveman-compress' || cmd === '/caveman:caveman-compress') {
-        mode = 'compress';
       } else if (cmd === '/caveman' || cmd === '/caveman:caveman') {
         if (!arg) {
-          mode = getDefaultMode();
+          const def = getDefaultMode();
+          mode = (def && def !== 'off' && !INDEPENDENT_MODES.has(def)) ? def : 'full';
         } else if (arg === 'off' || arg === 'stop' || arg === 'disable') {
           mode = 'off';
         } else if (VALID_MODES.includes(arg) && !INDEPENDENT_MODES.has(arg)) {

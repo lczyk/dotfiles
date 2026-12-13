@@ -44,9 +44,11 @@ flag() {
     [ "$(flag)" = "ultra" ]
 }
 
-@test "literal bare /caveman falls back to the configured default" {
+@test "literal bare /caveman activates full when default is off, or uses configured default" {
     fire "/caveman" >/dev/null
     [ "$(flag)" = "full" ]
+    CAVEMAN_DEFAULT_MODE=lite fire "/caveman" >/dev/null
+    [ "$(flag)" = "lite" ]
 }
 
 @test "unknown level leaves an existing flag untouched" {
@@ -121,9 +123,12 @@ flag() {
 
 # -- activation: sessionstart re-fires ------------------------------
 
-@test "startup seeds the configured default" {
-    activate startup >/dev/null
-    [ "$(flag)" = "full" ]
+@test "startup leaves caveman off by default and honours configured default" {
+    run activate startup
+    [ "$output" = "OK" ]
+    [ "$(flag)" = "(none)" ]
+    CAVEMAN_DEFAULT_MODE=lite activate startup >/dev/null
+    [ "$(flag)" = "lite" ]
 }
 
 @test "resume and compaction preserve a mode chosen mid-session" {
@@ -137,16 +142,19 @@ flag() {
 }
 
 @test "clear preserves a mid-session deactivation" {
-    activate startup >/dev/null
+    fire "/caveman full" >/dev/null
     fire "/caveman off" >/dev/null
     run activate clear
     [ "$output" = "OK" ]
     [ "$(flag)" = "(none)" ]
 }
 
-@test "a later true startup restores the default after deactivation" {
-    fire "/caveman off" >/dev/null
+@test "a later true startup restores the configured default" {
+    fire "/caveman ultra" >/dev/null
     activate startup >/dev/null
+    [ "$(flag)" = "(none)" ]
+
+    CAVEMAN_DEFAULT_MODE=full activate startup >/dev/null
     [ "$(flag)" = "full" ]
 }
 

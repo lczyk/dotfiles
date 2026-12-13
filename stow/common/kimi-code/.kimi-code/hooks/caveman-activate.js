@@ -38,7 +38,7 @@ if (mode === 'off') {
 
 safeWriteFlag(flagPath, mode);
 
-if (['commit', 'compress'].includes(mode)) {
+if (mode === 'commit') {
   process.stdout.write(`caveman mode active -- level: ${mode}. behaviour defined by /skill:caveman-${mode} skill.`);
   process.exit(0);
 }

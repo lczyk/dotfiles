@@ -11,7 +11,7 @@ import path from "node:path";
 //       chat.message                     -> toggle mode from /caveman <mode>
 //       experimental.chat.system.transform -> inject ruleset every turn
 //   - source of truth is the shared agent-skills package.
-//   - commit/compress modes and the statusline badge are claude-only; skipped.
+//   - commit mode and the statusline badge are claude-only; skipped.
 //     NOTE: add an opencode command if /caveman-commit is ever wanted here.
 // ---------------------------------------------------------------------------
 

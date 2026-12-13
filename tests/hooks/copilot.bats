@@ -3,7 +3,7 @@
 
 setup() {
     # a capability from the launching session would mask protect-hooks
-    unset AGENT_UNFENCE
+    unset AGENT_UNFENCE CAVEMAN_DEFAULT_MODE
     REPO="$BATS_TEST_DIRNAME/../.."
     CONFIG_HOME="$BATS_TEST_TMPDIR/config"
     STATE_DIR="$BATS_TEST_TMPDIR/state"
@@ -109,8 +109,15 @@ fire_raw_tool() {
     [[ "$output" == *"Copilot safety adapter failed"* ]]
 }
 
-@test "session start injects lofi and configured modes as JSON context" {
+@test "session start injects lofi, leaves caveman off by default, and honours configured mode" {
     run env XDG_CONFIG_HOME="$CONFIG_HOME" AGENT_STATE_DIR="$STATE_DIR" \
+        node "$CONTEXT" session-start <<<'{"source":"startup"}'
+    [ "$status" -eq 0 ]
+    [ "$(printf '%s' "$output" | jq -r '.additionalContext' | grep -c 'lofi -- personal writing style')" -eq 1 ]
+    [ "$(printf '%s' "$output" | jq -r '.additionalContext' | grep -c 'caveman mode active')" -eq 0 ]
+    [ ! -e "$STATE_DIR/caveman-active" ]
+
+    run env XDG_CONFIG_HOME="$CONFIG_HOME" AGENT_STATE_DIR="$STATE_DIR" CAVEMAN_DEFAULT_MODE=full \
         node "$CONTEXT" session-start <<<'{"source":"startup"}'
     [ "$status" -eq 0 ]
     [ "$(printf '%s' "$output" | jq -r '.additionalContext' | grep -c 'lofi -- personal writing style')" -eq 1 ]
@@ -134,6 +141,12 @@ fire_raw_tool() {
 }
 
 @test "prompt tracking updates shared mode state without hook output" {
+    run env XDG_CONFIG_HOME="$CONFIG_HOME" AGENT_STATE_DIR="$STATE_DIR" \
+        node "$CONTEXT" prompt <<<'{"prompt":"/caveman"}'
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [ "$(cat "$STATE_DIR/caveman-active")" = "full" ]
+
     run env XDG_CONFIG_HOME="$CONFIG_HOME" AGENT_STATE_DIR="$STATE_DIR" \
         node "$CONTEXT" prompt <<<'{"prompt":"/caveman ultra"}'
     [ "$status" -eq 0 ]

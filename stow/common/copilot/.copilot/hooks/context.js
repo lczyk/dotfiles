@@ -14,9 +14,9 @@ const stylesDir = path.join(configHome, 'agent-styles');
 
 const modes = {
   caveman: {
-    defaultMode: 'full',
+    defaultMode: 'off',
     env: 'CAVEMAN_DEFAULT_MODE',
-    valid: ['off', 'lite', 'full', 'ultra', 'commit', 'compress'],
+    valid: ['off', 'lite', 'full', 'ultra', 'commit'],
   },
 };
 
@@ -129,7 +129,7 @@ function filteredSkill(name, mode) {
 }
 
 function modeContext(name, mode) {
-  if (name === 'caveman' && ['commit', 'compress'].includes(mode)) {
+  if (name === 'caveman' && mode === 'commit') {
     return `caveman mode active -- level: ${mode}. behaviour defined by the caveman-${mode} skill.`;
   }
   return `${name} mode active -- level: ${mode}\n\n${filteredSkill(name, mode)}`;
@@ -173,7 +173,6 @@ function sessionStart() {
 function requestedMode(name, prompt) {
   if (name === 'caveman') {
     if (/^\/caveman-commit(?:\s|$)/.test(prompt)) return 'commit';
-    if (/^\/caveman(?::caveman)?-compress(?:\s|$)/.test(prompt)) return 'compress';
   }
 
   const prefix = new RegExp(`^[/@$]${name}(?::${name})?(?:\\s|$)`);
@@ -181,7 +180,10 @@ function requestedMode(name, prompt) {
 
   const argument = prompt.split(/\s+/)[1] || '';
   if (['off', 'stop', 'disable'].includes(argument)) return 'off';
-  if (!argument) return configuredMode(name);
+  if (!argument) {
+    const def = configuredMode(name);
+    return (def === 'off' || def === 'commit') ? 'full' : def;
+  }
   return normalizeMode(name, argument);
 }
 

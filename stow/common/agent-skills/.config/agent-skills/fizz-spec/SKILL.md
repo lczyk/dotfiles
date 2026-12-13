@@ -5,9 +5,7 @@ description: write, edit or review fizzbee (.fizz) specifications for model chec
 
 # fizz-spec
 
-fizzbee is a python-like formal spec language built on starlark. its model checker exhaustively verifies safety and liveness properties.
-
-references: [LANGUAGE_REFERENCE.md](https://github.com/fizzbee-io/fizzbee/blob/main/examples/references/LANGUAGE_REFERENCE.md) (check the installed release tag -- `main` can run ahead) and [examples index](https://github.com/fizzbee-io/fizzbee/blob/main/examples/references/README.md).
+fizzbee is a python-like formal spec language built on starlark. references: [LANGUAGE_REFERENCE.md](https://github.com/fizzbee-io/fizzbee/blob/main/examples/references/LANGUAGE_REFERENCE.md) (check the installed release tag -- `main` can run ahead) and [examples index](https://github.com/fizzbee-io/fizzbee/blob/main/examples/references/README.md).
 
 ## file structure
 
@@ -60,12 +58,7 @@ atomic fair action Produce:     # both modifiers
     queue.append(item)
 ```
 
-rules:
-
-- actions take no parameters.
-- `Init` runs once, and every variable defined in it becomes global state.
-- `require condition` disables the action when false.
-- an action is enabled only after it executes a simple statement (`=`, method call, `pass`).
+rules: actions take no parameters. `Init` runs once and its variables become global state. `require condition` disables the action when false. an action is enabled only after executing a simple statement (`=`, method call, `pass`).
 
 ### roles
 
@@ -84,18 +77,14 @@ role Server:
         self.data[key] = self.pending[key]
 ```
 
-rules:
-
-- `self.*` is role state, while local vars are not.
-- `self.__id__` is an auto-generated read-only id.
-- fizz funcs can only be called from an atomic context or inside roles.
-- assigning a cross-role call directly to role state (`self.x = role.fn()`) crashes -- bind a local var first (`tmp = role.fn(); self.x = tmp`).
+rules: `self.*` is role state (locals are not). `self.__id__` is auto-generated read-only. fizz funcs can only be called from an atomic context or inside roles. assigning a cross-role call directly to role state (`self.x = role.fn()`) crashes -- bind a local var on the previous line first (`tmp = role.fn()`, then `self.x = tmp`).
 
 ### flow modifiers
 
 ```python
 atomic action AllAtOnce:        # one indivisible step
-    x = 1; y = 2
+    x = 1
+    y = 2
 
 action SerialSteps:             # yields between statements (default)
     x = 1
@@ -139,27 +128,24 @@ transition assertion Monotonic(before, after):  # holds on every step
         return after.counter > before.counter
     return True                        # allow stutter steps
 
-eventually always assertion Stabilises:  # needs fairness
+eventually always assertion Stabilises:  # needs fairness (weak if continuously enabled)
     return done == True
 
-always eventually assertion Progresses:  # needs strong fairness
+always eventually assertion Progresses:  # weak fair if continuously enabled, fair+ only if intermittent
     return processed > 0
 ```
 
 ### symmetry reduction
 
-use symmetry for interchangeable values or actors to shrink the state space:
+use symmetry for interchangeable values or actors to shrink the state space (`limit` = max _coexisting_ values, not total ever created):
 
 ```python
-# unique ids (nominal = identity only)
-IDS = symmetry.nominal(name="id", limit=3)   # max 3 live at once
+IDS = symmetry.nominal(name="id", limit=3)
 id = IDS.fresh()
 
-# interchangeable pool (grows one option at a time)
 TEXTS = symmetry.nominal(name="task", limit=3)
 v = oneof TEXTS.choices()
 
-# symmetric roles (N! reduction)
 symmetric role Worker:
     action Init:
         self.status = "idle"
@@ -167,8 +153,6 @@ symmetric role Worker:
 workers = bag()
 workers.add(Worker())   # use bag(), never list, for symmetric roles
 ```
-
-set symmetry `limit` to the maximum _coexisting_ values, not total ever created.
 
 ## data types
 
@@ -185,18 +169,18 @@ type | use | example
 
 ## fault injection
 
-set `crash_on_yield: true` under `options:` to let roles crash at any yield point. fields listed in `@state(ephemeral=[...])` reset on crash while other `self.*` fields persist. cross-role function calls can also drop (message loss), so the checker explores both delivery and loss.
+`crash_on_yield: true` under `options:` lets roles crash at any yield point. `@state(ephemeral=[...])` fields reset on crash while other `self.*` persist. cross-role calls can also drop (message loss).
 
 ## gotchas
 
-- **cross-role returns** `self.x = role.fn()` crashes. assign to a local first: `tmp = role.fn(); self.x = tmp`.
-- **no tuple unpacking in `for`** `for k, v in d.items()` fails. iterate keys instead: `for k in d: v = d[k]`.
+- **cross-role returns** `self.x = role.fn()` crashes -- bind a local first: `tmp = role.fn(); self.x = tmp`.
+- **no tuple unpacking in `for`** `for k, v in d.items()` fails -- use `for k in d: v = d[k]`.
 - **role init order** define globals before creating roles that read them.
-- **`require` is not an assertion** `require x >= 0` silently disables the action. use `always assertion` for invariants.
+- **`require` is not an assertion** `require x >= 0` silently disables the action. use `always assertion`.
 - **lists break symmetry** store symmetric role instances in `bag()`, not `[]`.
 - **empty `oneof` disables the action** no `require len(xs) > 0` needed.
-- **avoid `any`** `x = any([cond for ...])` is a parse error since `any` is the deprecated choice keyword. use `oneof` for choice, and `all([...])` or `len([x for x in xs if cond]) > 0` for boolean checks.
-- **fizz func calls** only valid from an atomic context or inside roles. bind the return value to a local before using it in expressions.
+- **avoid `any`** parse error because `any` is the deprecated choice keyword. use `oneof` for choice, and `all([...])` or `len([x for x in xs if cond]) > 0` for boolean checks.
+- **fizz func calls** valid only from an atomic context or inside roles. bind return value to a local before using it in expressions.
 - **no `is` operator** compare with `== None`, not `is None`.
 
 ## common patterns
@@ -263,36 +247,14 @@ action Fire:
 
 ## modelling e2e behaviour and requirements
 
-specs also work for user-facing apps, ui flows and product contracts, feeding straight into `fizz-mbt`.
+specs also model user-facing apps, ui flows and product contracts for `fizz-mbt`. `System` holds authoritative state (db, localStorage, server), user roles hold view / form state, or a single `App` role suffices when storage and ui never diverge. for interactive apps, set `liveness: "false"`, `deadlock_detection: false`, `max_concurrent_actions: 1`.
 
-app type | roles
----|---
-single-user local app (todomvc) | `role App`
-client-server or localStorage | `role System` + `role User`
-marketplace | `role System` + `role Seller` + `role Buyer`
-multi-role service | `role System` + one role per user type
+mbt-ready conventions:
 
-`System` holds authoritative state (db, localStorage, server) without tying the spec to an impl. user roles hold view state, selections and form inputs. a single `App` role is enough when storage and ui never diverge.
-
-for interactive apps, turn off liveness and deadlock detection and cap concurrency to one user:
-
-```yaml
----
-liveness: "false"
-deadlock_detection: false
-options:
-  max_concurrent_actions: 1
----
-```
-
-### mbt-ready conventions
-
-- **explicit view state** store what the user sees in its own field (e.g. `self.shown_todos`) updated by a `refresh()` helper, rather than recomputing on the fly.
-- **index-based picks** select items by index into the view list (`idx = oneof range(len(self.shown_todos))`) so the mbt adapter receives `args[0]` as a rendered-list index.
-- **symmetry ids for generated records** prefer symmetry over integer counters to keep the state space small: `symmetry.nominal` when only identity matters (uuid v4), `symmetry.ordinal` when relative order matters (uuid v7, insertion order), and `symmetry.interval` when numeric distance matters (sequence numbers, timestamps).
-- **named input constants** collect user strings into top-level constants (e.g. `TODO_STRINGS`) so the adapter's `OverridesProvider` can swap them for fuzzed values, keeping edge cases like `WHITESPACE_STRINGS = (" ", "")` separate.
-
-### skeleton
+- **explicit view state** store what the user sees in a field (`self.shown_todos`) updated via `refresh()`.
+- **index-based picks** `idx = oneof range(len(self.shown_todos))` passes `args[0]` as a rendered-list index.
+- **symmetry ids** `symmetry.nominal` (identity only, uuid v4), `symmetry.ordinal` (relative order, uuid v7), `symmetry.interval` (numeric distance, timestamps).
+- **named input constants** top-level tuples (`TODO_STRINGS`) for `OverridesProvider` fuzzing, keeping edge cases (`WHITESPACE_STRINGS = (" ", "")`) separate.
 
 ```python
 ---
@@ -338,15 +300,11 @@ always assertion ItemsBounded:
     return len(system.items) <= MAX_ITEMS
 ```
 
-once the spec passes, use `fizz-mbt` to scaffold and wire adapters against the real system.
-
 ## reference examples
 
 - [01-02-atomic-action](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/01-02-atomic-action) -- init, atomic action, assertion
-- [09-01-always-assertion](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/09-01-always-assertion), [09-02-exists-assertion](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/09-02-exists-assertion), [09-03-transition-assertion](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/09-03-transition-assertion) -- always, exists and transition assertions
+- [09-01-always-assertion](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/09-01-always-assertion), [09-02-exists-assertion](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/09-02-exists-assertion), [09-03-transition-assertion](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/09-03-transition-assertion) -- always, exists, transition
 - [11-01-simple-role](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/11-01-simple-role) -- two-role communication
 - [13-02-01-two-phase-commit](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/13-02-01-two-phase-commit) -- distributed protocol
 - [14-03-role-crash-ephemeral](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/14-03-role-crash-ephemeral) -- crash-on-yield and ephemeral state
 - [16-02-symmetric-roles](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/16-02-symmetric-roles), [16-05-nominal-symmetry](https://github.com/fizzbee-io/fizzbee/tree/main/examples/references/16-05-nominal-symmetry) -- symmetric roles and nominal symmetry
-
-full index: [examples/references/README.md](https://github.com/fizzbee-io/fizzbee/blob/main/examples/references/README.md) (100+ specs under `examples/references`).
