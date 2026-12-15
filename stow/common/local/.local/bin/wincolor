@@ -113,7 +113,7 @@ function _apply() {
 }
 
 function _set() {
-    local i opts=("colors.primary.background=\"#${HEXES[$1]}\"")
+    local i normal bright opts=("colors.primary.background=\"#${HEXES[$1]}\"")
     if [ "${INVERT[$1]}" = 1 ]; then
         if [ -z "${PALETTE_LIGHT_BG:-}" ] || [ -z "${PALETTE_LIGHT_FG:-}" ] \
             || [ "${#LIGHT_NORMAL[@]}" -ne 8 ] || [ "${#LIGHT_BRIGHT[@]}" -ne 8 ]; then
@@ -121,8 +121,16 @@ function _set() {
         fi
         opts+=("colors.primary.foreground=\"#${PALETTE_LIGHT_FG}\"")
         for ((i = 0; i < ${#ANSI[@]}; i++)); do
-            opts+=("colors.normal.${ANSI[$i]}=\"#${LIGHT_NORMAL[$i]}\"")
-            opts+=("colors.bright.${ANSI[$i]}=\"#${LIGHT_BRIGHT[$i]}\"")
+            normal=${LIGHT_NORMAL[$i]}
+            bright=${LIGHT_BRIGHT[$i]}
+            # gruvbox yellow vanishes on the yellow background. these keep its
+            # chroma in ycbcr with luma lowered to 3:1 and 3.5:1 contrast.
+            if [ "${NAMES[$1]}" = yellow ] && [ "${ANSI[$i]}" = yellow ]; then
+                normal=8b5c01
+                bright=7d5301
+            fi
+            opts+=("colors.normal.${ANSI[$i]}=\"#${normal}\"")
+            opts+=("colors.bright.${ANSI[$i]}=\"#${bright}\"")
         done
     fi
     _apply "#${HEXES[$1]}" "${opts[@]}"
