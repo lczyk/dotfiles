@@ -8,7 +8,7 @@ const path = require('path');
 
 const configHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
 const stateDir = process.env.AGENT_STATE_DIR || path.join(configHome, 'agents', 'state');
-const modesDir = path.join(configHome, 'agent-modes');
+const modesDir = path.join(configHome, 'agents', 'modes');
 const skillsDir = path.join(configHome, 'agents', 'skills');
 const stylesDir = path.join(configHome, 'agents', 'styles');
 

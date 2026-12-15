@@ -46,10 +46,6 @@ _unfenced meta && exit 0
 PROTECTED_GLOBS=(
     "$HOME/.config/agents/hooks"
     "$HOME/.config/agents/hooks/*"
-    # pre-migration paths, kept while they live on as compat links into
-    # ~/.config/agents.
-    "$HOME/.config/agent-hooks"
-    "$HOME/.config/agent-hooks/*"
     "$HOME/.config/git/hooks"
     "$HOME/.config/git/hooks/*"
     "$HOME/.claude/hooks"
@@ -101,12 +97,6 @@ PROTECTED_GLOBS=(
     "$HOME/.config/agents/styles/*"
     "$HOME/.config/agents/skills"
     "$HOME/.config/agents/skills/*"
-    "$HOME/.config/agent-guidance"
-    "$HOME/.config/agent-guidance/*"
-    "$HOME/.config/agent-styles"
-    "$HOME/.config/agent-styles/*"
-    "$HOME/.config/agent-skills"
-    "$HOME/.config/agent-skills/*"
     "$HOME/.claude/CLAUDE.md"
     "$HOME/.claude/subagent-policy.md"
     "$HOME/.claude/skills"

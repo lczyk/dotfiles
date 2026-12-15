@@ -157,8 +157,8 @@ setup() {
 @test "claude mode adapter resolves the shared config and state paths" {
     config_home="$BATS_TEST_TMPDIR/config"
     state_dir="$BATS_TEST_TMPDIR/state"
-    mkdir -p "$config_home/agent-modes"
-    printf '{"defaultMode":"lite"}\n' > "$config_home/agent-modes/caveman.json"
+    mkdir -p "$config_home/agents/modes"
+    printf '{"defaultMode":"lite"}\n' > "$config_home/agents/modes/caveman.json"
 
     run env XDG_CONFIG_HOME="$config_home" AGENT_STATE_DIR="$state_dir" node -e '
         const caveman = require(process.argv[1]);

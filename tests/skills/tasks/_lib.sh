@@ -53,7 +53,7 @@ _patch_settings() {
 # $2 the caveman default mode the caveman hooks read (off|lite|full|ultra).
 _styles() {
     state="${PATS_AGENT_HOME}/.config/agents/state"
-    modes="${PATS_AGENT_HOME}/.config/agent-modes"
+    modes="${PATS_AGENT_HOME}/.config/agents/modes"
     mkdir -p "${state}" "${modes}"
     printf '{"defaultMode": "%s"}\n' "$2" >"${modes}/caveman.json"
     if [ "$1" = off ]; then

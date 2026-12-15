@@ -8,9 +8,9 @@
 // Resolution order for default mode:
 //   1. CAVEMAN_DEFAULT_MODE environment variable
 //   2. Shared config file defaultMode field:
-//      - $XDG_CONFIG_HOME/agent-modes/caveman.json (any platform, if set)
-//      - ~/.config/agent-modes/caveman.json (macOS / Linux fallback)
-//      - %APPDATA%\agent-modes\caveman.json (Windows fallback)
+//      - $XDG_CONFIG_HOME/agents/modes/caveman.json (any platform, if set)
+//      - ~/.config/agents/modes/caveman.json (macOS / Linux fallback)
+//      - %APPDATA%\agents\modes\caveman.json (Windows fallback)
 //   3. Legacy caveman config (for migration only)
 //   4. 'off'
 
@@ -35,7 +35,7 @@ function getAgentConfigHome() {
 }
 
 function getConfigDir() {
-  return path.join(getAgentConfigHome(), 'agent-modes');
+  return path.join(getAgentConfigHome(), 'agents', 'modes');
 }
 
 function getConfigPath() {

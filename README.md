@@ -62,11 +62,7 @@ packages sit beside them in `stow/agents/` and are thin adapters around them:
 - `agents/skills` -- portable skills and their licence notices.
 - `agents/state` -- runtime mode state, created on demand and not tracked.
 - `agents/hooks` -- shared safety hooks.
-- `~/.config/agent-modes` -- optional mode defaults, user-supplied and not tracked.
-
-the `compat` package keeps the old `~/.config/agent-{guidance,hooks,skills,styles}`
-paths as links into `~/.config/agents/`, and `make stow` moves an old
-`~/.config/agent-state` dir into `~/.config/agents/state`, leaving a link behind.
+- `agents/modes` -- optional mode defaults, user-supplied and not tracked.
 
 claude, codex, copilot, hax, kimi and pi skill paths are symlinks to `agents/skills`;
 opencode reads the same canonical caveman skill directly. status lines, hook
