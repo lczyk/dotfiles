@@ -9,7 +9,35 @@
 # folding only joins what the shell would join anyway -- it can widen a
 # pattern's reach, never narrow it.
 _fold() {
-    printf '%s' "$1" | sed -E 's/\\$//' | tr '\n\t' '  ' | sed -E 's/  +/ /g'
+    local s=$1
+    s=${s//$'\\\n'/$'\n'}
+    [[ "$s" == *\\ ]] && s=${s%\\}
+    s=${s//$'\n'/ }
+    s=${s//$'\t'/ }
+    while [[ "$s" == *"  "* ]]; do s=${s//  / }; done
+    printf '%s' "$s"
+}
+
+# _grep_q <text> <ere> [i]: `echo "$text" | grep -qE[i] -- "$ere"` without the
+# fork. grep matches line by line, so a multi-line text is walked the same way.
+_grep_q() {
+    local text=$1 re=$2 line rc=1
+    [ "${3:-}" = i ] && shopt -s nocasematch
+    if [[ "$text" != *$'\n'* ]]; then
+        [[ "$text" =~ $re ]] && rc=0
+    else
+        while IFS= read -r line; do
+            [[ "$line" =~ $re ]] && { rc=0; break; }
+        done <<<"$text"
+    fi
+    [ "${3:-}" = i ] && shopt -u nocasematch
+    return $rc
+}
+
+# true when the evaluator has already parsed the request in $INPUT into
+# _REQ_* (see _parse_request in evaluate.sh).
+_req_cached() {
+    [ -n "$INPUT" ] && [ "${_REQ_INPUT-}" = "$INPUT" ]
 }
 
 # a folded command split at `;`, `|` and `&`, one segment per line.

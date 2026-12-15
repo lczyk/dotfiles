@@ -20,15 +20,23 @@
 #     read as unknown and deny (fail-safe, but noisy)
 
 # shellcheck source-path=SCRIPTDIR source=lib.sh
-. "$(dirname "$(readlink -f "$0")")/lib.sh" 2>/dev/null ||
+declare -F _fold >/dev/null || . "$(dirname "$(readlink -f "$0")")/lib.sh" 2>/dev/null ||
     { echo "BLOCKED: agents/hooks lib.sh is missing next to $0" >&2; exit 2; }
 
-INPUT=$(cat)
-FIELDS=$(printf '%s' "$INPUT" | jq -r '.operation, (.command // empty)')
-OPERATION=${FIELDS%%$'\n'*}
-COMMAND=
-if [[ "$FIELDS" == *$'\n'* ]]; then
-    COMMAND=$(_fold "${FIELDS#*$'\n'}")
+IFS= read -r -d "" INPUT || true
+if _req_cached; then
+    OPERATION=$_REQ_OPERATION
+    COMMAND=$(_fold "$_REQ_COMMAND_OR_EMPTY")
+    WRITE_PATHS=$_REQ_WRITE_PATHS
+else
+    FIELDS=$(printf '%s' "$INPUT" | jq -r '.operation, (.command // empty)')
+    OPERATION=${FIELDS%%$'\n'*}
+    COMMAND=
+    if [[ "$FIELDS" == *$'\n'* ]]; then
+        COMMAND=$(_fold "${FIELDS#*$'\n'}")
+    fi
+    WRITE_PATHS=
+    [[ "$OPERATION" == write ]] && WRITE_PATHS=$(printf '%s' "$INPUT" | jq -r '.write_paths[]')
 fi
 
 # expand the two home shorthands so `~/.claude/hooks/x` and `$HOME/.claude/...`
@@ -242,7 +250,7 @@ if [[ "$OPERATION" == write ]]; then
         path=${path/#\~\//$HOME/}
         [ -n "$_me" ] && path=${path/#\~$_me\//$HOME/}
         _protected_either "$path" && bad+=("$path")
-    done < <(printf '%s' "$INPUT" | jq -r '.write_paths[]')
+    done < <([ -z "$WRITE_PATHS" ] || printf '%s\n' "$WRITE_PATHS")
 fi
 
 # strip a glued redirect and every quote char (`"$HOME"/x` names $HOME/x),
@@ -318,11 +326,11 @@ if [[ "$OPERATION" == shell && -n "$COMMAND" ]]; then
                     continue
                 fi
             elif [[ "$leading" == find ]]; then
-                if ! printf '%s' "$seg" | grep -qE -- "$FIND_WRITE_RE"; then
+                if ! _grep_q "$seg" "$FIND_WRITE_RE"; then
                     excused+=("${hits[@]}")
                     continue
                 fi
-            elif printf '%s' "$leading" | grep -qE -- "^(${READ_CMDS})$"; then
+            elif _grep_q "$leading" "^(${READ_CMDS})$"; then
                 excused+=("${hits[@]}")
                 continue
             fi
@@ -334,7 +342,7 @@ if [[ "$OPERATION" == shell && -n "$COMMAND" ]]; then
     # protected path crosses the pipe as text and comes back as an argument
     # (`ls <dir> | xargs rm`).
     if ((${#excused[@]})) &&
-        printf '%s' "$COMMAND" | grep -qE -- "(^|[ ;|&])(xargs|parallel)( |$)"; then
+        _grep_q "$COMMAND" "(^|[ ;|&])(xargs|parallel)( |$)"; then
         bad+=("${excused[@]}")
     fi
 fi

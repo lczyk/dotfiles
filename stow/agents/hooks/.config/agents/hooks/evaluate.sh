@@ -13,7 +13,7 @@
 # itself failed; harness adapters must translate that into a fail-closed result.
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd -P)
-INPUT=$(cat)
+IFS= read -r -d '' INPUT || true
 HINTS='[]'
 
 function _fail() {
@@ -21,9 +21,17 @@ function _fail() {
     exit 1
 }
 
-# prints the operation of a valid request, fails on an invalid one.
-function _validate_input() {
-    printf '%s' "$INPUT" | jq -er '
+# shellcheck source=lib.sh
+. "$SCRIPT_DIR/lib.sh" 2>/dev/null || _fail "lib.sh is missing next to $0"
+
+# PERF: one jq pass validates the request and extracts its fields into
+# _REQ_*, rendered the way each policy's own `jq -r` would. a policy takes
+# them only when _REQ_INPUT is the very request it read from stdin, and
+# parses for itself otherwise, e.g. when it runs on its own.
+function _parse_request() {
+    local fields
+    fields=$(printf '%s' "$INPUT" | jq -er '
+        def raw: if type == "string" then . else tojson end;
         select(
             .version == 1 and
             (
@@ -39,8 +47,13 @@ function _validate_input() {
                 )
             )
         )
-        | .operation
-    '
+        | @sh "_REQ_OPERATION=\(.operation) _REQ_COMMAND=\(.command | raw) _REQ_COMMAND_OR_EMPTY=\([.command // empty | raw] | join("")) _REQ_WRITE_PATHS=\([.write_paths[]? | raw] | join("\n"))"
+    ') || return 1
+    eval "$fields"
+    # a command substitution drops trailing newlines, so the fields do too.
+    while [[ "$_REQ_COMMAND" == *$'\n' ]]; do _REQ_COMMAND=${_REQ_COMMAND%$'\n'}; done
+    while [[ "$_REQ_COMMAND_OR_EMPTY" == *$'\n' ]]; do _REQ_COMMAND_OR_EMPTY=${_REQ_COMMAND_OR_EMPTY%$'\n'}; done
+    _REQ_INPUT=$INPUT
 }
 
 function _run_policy() {
@@ -48,7 +61,17 @@ function _run_policy() {
     local reason
     local status
 
-    reason=$(printf '%s' "$INPUT" | "$SCRIPT_DIR/$policy" 2>&1 >/dev/null)
+    # PERF: a sourced policy in a subshell costs a fork, a fresh bash an exec
+    # and a startup. the subshell drops the evaluator's own names first, so a
+    # policy sees the same clean slate as when it runs on its own.
+    reason=$(
+        _policy_path="$SCRIPT_DIR/$policy"
+        printf '%s' "$INPUT" | {
+            unset -v policy reason status policies operation HINTS SCRIPT_DIR
+            # shellcheck source=/dev/null
+            . "$_policy_path"
+        } 2>&1 >/dev/null
+    )
     status=$?
 
     case "$status" in
@@ -76,7 +99,8 @@ function main() {
     local policies
     local policy
 
-    operation=$(_validate_input) || _fail "invalid request"
+    _parse_request || _fail "invalid request"
+    operation=$_REQ_OPERATION
 
     case "$operation" in
         (shell)

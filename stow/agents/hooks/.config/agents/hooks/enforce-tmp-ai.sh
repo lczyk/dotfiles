@@ -17,15 +17,23 @@
 #   - tee with flags / multiple files (only the first path after tee is seen)
 
 # shellcheck source-path=SCRIPTDIR source=lib.sh
-. "$(dirname "$(readlink -f "$0")")/lib.sh" 2>/dev/null ||
+declare -F _fold >/dev/null || . "$(dirname "$(readlink -f "$0")")/lib.sh" 2>/dev/null ||
     { echo "BLOCKED: agents/hooks lib.sh is missing next to $0" >&2; exit 2; }
 
-INPUT=$(cat)
-FIELDS=$(printf '%s' "$INPUT" | jq -r '.operation, (.command // empty)')
-OPERATION=${FIELDS%%$'\n'*}
-COMMAND=
-if [[ "$FIELDS" == *$'\n'* ]]; then
-    COMMAND=$(_fold "${FIELDS#*$'\n'}")
+IFS= read -r -d "" INPUT || true
+if _req_cached; then
+    OPERATION=$_REQ_OPERATION
+    COMMAND=$(_fold "$_REQ_COMMAND_OR_EMPTY")
+    WRITE_PATHS=$_REQ_WRITE_PATHS
+else
+    FIELDS=$(printf '%s' "$INPUT" | jq -r '.operation, (.command // empty)')
+    OPERATION=${FIELDS%%$'\n'*}
+    COMMAND=
+    if [[ "$FIELDS" == *$'\n'* ]]; then
+        COMMAND=$(_fold "${FIELDS#*$'\n'}")
+    fi
+    WRITE_PATHS=
+    [[ "$OPERATION" == write ]] && WRITE_PATHS=$(printf '%s' "$INPUT" | jq -r '.write_paths[]')
 fi
 
 # a path is allowed iff it isn't under /tmp at all, or it's /tmp/ai[/...].
@@ -69,11 +77,13 @@ if [[ "$OPERATION" == write ]]; then
     while IFS= read -r path; do
         [[ -z "$path" ]] && continue
         _under_ai "$path" || bad+=("$path")
-    done < <(printf '%s' "$INPUT" | jq -r '.write_paths[]')
+    done < <([ -z "$WRITE_PATHS" ] || printf '%s\n' "$WRITE_PATHS")
 fi
 
 # -- shell command -------------------------------------------------------
-if [[ "$OPERATION" == shell && -n "$COMMAND" ]]; then
+# PERF: every finding below is a path under /tmp taken from the command, or
+# mktemp, so a command naming neither has nothing to flag.
+if [[ "$OPERATION" == shell && ( "$COMMAND" == */tmp* || "$COMMAND" == *mktemp* ) ]]; then
     # redirect / tee write targets in /tmp. while-read (not mapfile) for
     # bash 3.2 / macos.
     while IFS= read -r tok; do
@@ -114,8 +124,8 @@ if [[ "$OPERATION" == shell && -n "$COMMAND" ]]; then
     done < <(printf '%s' "$COMMAND" | grep -oE -- "(^|[ ;|&])tar[^;|&]*-C[[:space:]]+$PAT_TMPPATH")
 
     # mktemp defaults to /tmp/tmp.XXXX -- require it to target /tmp/ai.
-    if printf '%s' "$COMMAND" | grep -qE -- '(^|[^[:alnum:]_])mktemp([^[:alnum:]_]|$)'; then
-        printf '%s' "$COMMAND" | grep -qE -- '/tmp/ai' || bad+=("mktemp (must use -p /tmp/ai)")
+    if _grep_q "$COMMAND" '(^|[^[:alnum:]_])mktemp([^[:alnum:]_]|$)'; then
+        _grep_q "$COMMAND" '/tmp/ai' || bad+=("mktemp (must use -p /tmp/ai)")
     fi
 fi
 

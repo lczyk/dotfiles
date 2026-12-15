@@ -14,15 +14,33 @@ setup() {
 strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
 
 @test "only lib.sh defines the shared helpers" {
-    run grep -lE '^(function )?(_fold|_segments|_unfenced|_unfence_tokens|is_agent) ?\(\)' \
+    run grep -lE '^(function )?(_fold|_grep_q|_segments|_unfenced|_unfence_tokens|is_agent) ?\(\)' \
         "$AH"/*.sh "$GH"/* "$REPO"/stow/agents/claude/.claude/hooks/*.sh \
         "$REPO"/stow/agents/codex/.codex/hooks/*.sh "$REPO"/stow/agents/claude/.claude/statusline.d/*.sh
     [ "$output" = "$AH/lib.sh" ]
 }
 
-@test "only lib.sh folds commands" {
-    run grep -lF "tr '\n\t' '  '" "$AH"/*.sh "$GH"/*
-    [ "$output" = "$AH/lib.sh" ]
+@test "fold joins line wraps and squeezes whitespace the way sed and tr did" {
+    fold() { bash -c '. "$1"; _fold "$2"' _ "$AH/lib.sh" "$1"; }
+    [ "$(fold $'git \\\npush')" = "git push" ]
+    [ "$(fold 'ls   -la')" = "ls -la" ]
+    [ "$(fold $'a\tb')" = "a b" ]
+    [ "$(fold 'a\')" = "a" ]
+    [ "$(fold 'trail\\')" = 'trail\' ]
+    [ "$(fold $'p\\\\\nq')" = 'p\ q' ]
+    [ "$(fold $'x\n')" = "x " ]
+    [ "$(fold '  lead')" = " lead" ]
+    [ "$(fold '')" = "" ]
+}
+
+@test "grep_q matches line by line like grep, with i for case" {
+    q() { bash -c '. "$1"; shift; _grep_q "$@"' _ "$AH/lib.sh" "$@"; }
+    q $'ls\ngit push' '^git push'
+    ! q 'ls; git push' '^git push' || false
+    ! q $'a\nb' 'a.b' || false
+    q 'GIT -C x' '^git' i
+    ! q 'GIT -C x' '^git' || false
+    ! q 'x' '(' || false
 }
 
 @test "the badge lists exactly the capabilities the fences honour" {

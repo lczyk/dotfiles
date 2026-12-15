@@ -15,8 +15,15 @@
 # either can deny an rm that would never run. the guarded form passes there
 # too.
 
-INPUT=$(cat)
-COMMAND=$(printf '%s' "$INPUT" | jq -r '.command')
+IFS= read -r -d "" INPUT || true
+if declare -F _req_cached >/dev/null && _req_cached; then
+    COMMAND=$_REQ_COMMAND
+else
+    COMMAND=$(printf '%s' "$INPUT" | jq -r '.command')
+fi
+# PERF: a finding is an expansion among rm's arguments, and the rewrite below
+# only removes text, so a command without a `$` has nothing to flag.
+[[ "$COMMAND" == *'$'* ]] || exit 0
 
 # words that can sit in front of a command without changing what it is.
 PAT_LEAD='(do|then|else|elif|if|while|until|time|sudo|command|exec|nohup|env|[!{]|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|xargs([[:space:]]+[^[:space:]]+)*)'

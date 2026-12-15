@@ -16,8 +16,15 @@
 # the class so a `$i` inside a name doesn't cut the token short and turn
 # /tmp/ai/log/run$i.log into a bogus suffix violation.
 
-INPUT=$(cat)
-COMMAND=$(printf '%s' "$INPUT" | jq -r '.command')
+IFS= read -r -d "" INPUT || true
+if declare -F _req_cached >/dev/null && _req_cached; then
+    COMMAND=$_REQ_COMMAND
+else
+    COMMAND=$(printf '%s' "$INPUT" | jq -r '.command')
+fi
+# PERF: every token flagged below carries this literal, and the rewrite that
+# follows only ever inserts `$X`, so a command without it has nothing to flag.
+[[ "$COMMAND" == */tmp/ai/log/* ]] || exit 0
 
 # braced expansions and command substitutions carry chars the class stops on
 # (`}`, `)`, whitespace), so collapse them to a plain `$X` placeholder first.

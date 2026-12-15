@@ -22,11 +22,15 @@
 # granted a capability at launch.
 
 # shellcheck source-path=SCRIPTDIR source=lib.sh
-. "$(dirname "$(readlink -f "$0")")/lib.sh" 2>/dev/null ||
+declare -F _fold >/dev/null || . "$(dirname "$(readlink -f "$0")")/lib.sh" 2>/dev/null ||
     { echo "BLOCKED: agents/hooks lib.sh is missing next to $0" >&2; exit 2; }
 
-INPUT=$(cat)
-COMMAND=$(_fold "$(printf '%s' "$INPUT" | jq -r '.command')")
+IFS= read -r -d "" INPUT || true
+if _req_cached; then
+    COMMAND=$(_fold "$_REQ_COMMAND")
+else
+    COMMAND=$(_fold "$(printf '%s' "$INPUT" | jq -r '.command')")
+fi
 
 # normalise before matching, so `git <subcommand>` anchors can't be dodged:
 #   - `\git push` (backslash escape) -> `git push`
@@ -86,7 +90,7 @@ COMMAND=$(_split_substitutions "$(_strip_quoted_heredocs "$COMMAND")")
 # exactly the evidence being looked for. -i: config keys are case-insensitive.
 # known false positive: `git grep -c <key>` reads as an override.
 GIT_CFG_KEYS="core\.hookspath|commit\.gpgsign|tag\.gpgsign|gpg\.program|clean\.requireforce|alias\."
-if echo "$COMMAND" | grep -qiE -- "(^|[ ;|&])git [^;|&]*((-c ?|--config-env[= ])[\"']?(${GIT_CFG_KEYS})|--exec-path=)"; then
+if _grep_q "$COMMAND" "(^|[ ;|&])git [^;|&]*((-c ?|--config-env[= ])[\"']?(${GIT_CFG_KEYS})|--exec-path=)" i; then
     echo "BLOCKED: command overrides hook / signing / clean-safety / alias / exec-path config -- ask the user if you really need to" >&2
     exit 2
 fi
@@ -118,13 +122,13 @@ if env_var=$(echo "$ENV_COMMAND" | grep -oE -- "(^|[ ;|&])(${GIT_ENV_VARS})=" | 
     echo "BLOCKED: command sets ${env_var} -- git reads its config / repo / exec environment from it. ask the user if you really need to" >&2
     exit 2
 fi
-if echo "$ENV_COMMAND" | grep -qE -- "(^|[ ;|&])PATH=" && echo "$ENV_COMMAND" | grep -qE -- "(^|[ ;|&/])(git|gh)( |$)"; then
+if _grep_q "$ENV_COMMAND" "(^|[ ;|&])PATH=" && _grep_q "$ENV_COMMAND" "(^|[ ;|&/])(git|gh)( |$)"; then
     echo "BLOCKED: command rewrites PATH around a git / gh call -- ask the user if you really need to" >&2
     exit 2
 fi
 # unsetting HOME / XDG_CONFIG_HOME drops git's global config (and its
 # core.hooksPath) for a child -- the same layer the assignment check guards.
-if echo "$ENV_COMMAND" | grep -qE -- "(^|[ ;|&])(env ([^;|&]* )?(-u ?|--unset[ =])|unset ([^;|&]* )?)(HOME|XDG_CONFIG_HOME)([ ;|&)]|$)"; then
+if _grep_q "$ENV_COMMAND" "(^|[ ;|&])(env ([^;|&]* )?(-u ?|--unset[ =])|unset ([^;|&]* )?)(HOME|XDG_CONFIG_HOME)([ ;|&)]|$)"; then
     echo "BLOCKED: command unsets HOME / XDG_CONFIG_HOME, dropping git's global config -- ask the user if you really need to" >&2
     exit 2
 fi
@@ -134,7 +138,7 @@ fi
 # remotes are fixed for the agent (git remote / git config writes are fenced),
 # so this stays fenced under every capability. matched pre-strip, same reason.
 PUSH_CFG_KEYS="remote\.|url\.|push\.|branch\."
-if echo "$COMMAND" | grep -qiE -- "(^|[ ;|&])git [^;|&]*(-c ?|--config-env[= ])[\"']?(${PUSH_CFG_KEYS})[^;|&]* push( |$)"; then
+if _grep_q "$COMMAND" "(^|[ ;|&])git [^;|&]*(-c ?|--config-env[= ])[\"']?(${PUSH_CFG_KEYS})[^;|&]* push( |$)" i; then
     echo "BLOCKED: command pushes under a one-shot remote / push config -- not liftable; push to a configured remote by name" >&2
     exit 2
 fi
@@ -345,14 +349,9 @@ REMOTE_REASON="do not work in remote envs without explicit permission. (the user
 # it, and a truncated echo hid the part that tripped the fence.
 check() {
     local reason="$1" pat
-    local -a any=()
     shift
-    # PERF: one grep over every pattern clears the common no-match case
-    # without a fork per pattern; only a hit walks them to name the culprit.
-    for pat in "$@"; do any+=(-e "$pat"); done
-    echo "$COMMAND" | grep -qE "${any[@]}" || return 0
     for pat in "$@"; do
-        if echo "$COMMAND" | grep -qE -- "$pat"; then
+        if _grep_q "$COMMAND" "$pat"; then
             echo "BLOCKED: command matches '$pat'. $reason" >&2
             exit 2
         fi
@@ -365,7 +364,7 @@ _unfenced branch  || check "$BRANCH_REASON"  "${BRANCH_PATTERNS[@]}"
 _unfenced history || check "$HISTORY_REASON" "${HISTORY_PATTERNS[@]}"
 while IFS= read -r cmd; do
     args=" ${cmd#git add} "
-    printf '%s' "${args//[\"\']/}" | grep -qE -- "$GIT_ADD_WIDE_RE" || continue
+    _grep_q "${args//[\"\']/}" "$GIT_ADD_WIDE_RE" || continue
     echo "REWRITE: $GIT_ADD_REASON" >&2
     exit 2
 done < <(_git_cmds add)
@@ -449,8 +448,8 @@ check "$GH_WRITE_REASON"  "${GH_WRITE_PATTERNS[@]}"
 
 # `gh issue develop` creates a linked branch, but `--list` / `-l` only reads
 # the existing ones. the flag has to sit in the same segment to count.
-if echo "$COMMAND" | grep -qE -- "(^|[ ;|&])gh issue develop"; then
-    if ! echo "$COMMAND" | grep -qE -- "gh issue develop[^;|&]* (--list|-l)( |$)"; then
+if _grep_q "$COMMAND" "(^|[ ;|&])gh issue develop"; then
+    if ! _grep_q "$COMMAND" "gh issue develop[^;|&]* (--list|-l)( |$)"; then
         echo "BLOCKED: \`gh issue develop\` creates a branch. $GH_WRITE_REASON" >&2
         exit 2
     fi
@@ -461,10 +460,10 @@ fi
 # opens a segment of its own -- newlines were folded to spaces above, so a
 # separator is not guaranteed between two of them.
 while IFS= read -r seg; do
-    echo "$seg" | grep -qE -- "$GH_API_GET_RE" && continue
-    echo "$seg" | grep -qE -- "$GH_API_FIELD_RE" || continue
-    if echo "$seg" | grep -qE -- "$GH_API_GRAPHQL_RE" &&
-        ! echo "$COMMAND" | grep -qiE -- "$GH_API_OPAQUE_RE"; then
+    _grep_q "$seg" "$GH_API_GET_RE" && continue
+    _grep_q "$seg" "$GH_API_FIELD_RE" || continue
+    if _grep_q "$seg" "$GH_API_GRAPHQL_RE" &&
+        ! _grep_q "$COMMAND" "$GH_API_OPAQUE_RE" i; then
         continue
     fi
     echo "BLOCKED: $GH_API_FIELD_REASON" >&2
@@ -601,7 +600,7 @@ done < <(_git_cmds checkout)
 while IFS= read -r cmd; do
     args="${cmd#git replace}"
     [[ -z "${args// /}" ]] && continue
-    printf '%s' "$args" | grep -qE -- "^ (-l|--list|--format=[^ ]*)( |$)" && continue
+    _grep_q "$args" "^ (-l|--list|--format=[^ ]*)( |$)" && continue
     echo "BLOCKED: \`git replace\` rewrites what objects resolve to. $GIT_WRITE_REASON" >&2
     exit 2
 done < <(_git_cmds replace)
@@ -612,7 +611,7 @@ done < <(_git_cmds replace)
 # files stay blocked. flags count on that rm, not anywhere on the line.
 while IFS= read -r cmd; do
     args=" ${cmd#git rm} "
-    printf '%s' "$args" | grep -qE -- " (--cached|-n|--dry-run) " && continue
+    _grep_q "$args" " (--cached|-n|--dry-run) " && continue
     paths_concrete "$args" && continue
     echo "REWRITE: \`git rm\` past named files deletes local edits or sweeps a tree. \`git rm <explicit-file-paths>\` is allowed -- no -f, -r, \`.\`, globs or dirs." >&2
     exit 2
@@ -629,7 +628,7 @@ while IFS= read -r cmd; do
     args=" ${cmd#git reset} "
     args=${args//[\"\']/}
     if _unfenced history && [[ "$args" == *" --soft "* ]] &&
-        ! printf '%s' "$args" | grep -qE -- " --(hard|mixed|merge|keep) "; then
+        ! _grep_q "$args" " --(hard|mixed|merge|keep) "; then
         continue
     fi
     echo "BLOCKED: \`git reset\` is destructive past --soft. $GIT_REASON. (\`--soft\` alone is liftable with AGENT_UNFENCE=history.)" >&2
@@ -778,7 +777,7 @@ check "$MARKER_REASON"        "${MARKER_PATTERNS[@]}"
 while IFS= read -r seg; do
     args="${seg#*git push}"
     plain=${args//[\"\']/}
-    if echo "$plain" | grep -qE -- "${PUSH_HARD_FLAG_RE}|${PUSH_HARD_SHORT_RE}|${PUSH_HARD_REFSPEC_RE}" || _push_names_url "$plain"; then
+    if _grep_q "$plain" "${PUSH_HARD_FLAG_RE}|${PUSH_HARD_SHORT_RE}|${PUSH_HARD_REFSPEC_RE}" || _push_names_url "$plain"; then
         echo "BLOCKED: $PUSH_HARD_REASON" >&2
         exit 2
     fi
@@ -786,7 +785,7 @@ while IFS= read -r seg; do
         echo "BLOCKED: $PUSH_REASON" >&2
         exit 2
     fi
-    if echo "$args" | grep -qE -- "$PUSH_SUBST_RE"; then
+    if _grep_q "$args" "$PUSH_SUBST_RE"; then
         echo "REWRITE: git push arguments must be literal (no \$(...), backticks or variables); git push origin HEAD names the current branch" >&2
         exit 2
     fi
@@ -839,7 +838,7 @@ _gh_text() {
     local text_ok=0 labels_ok=0
     if [ -n "$bools" ]; then sp="-[$bools]*"; else sp="-"; fi
     local title_re="(^| )(${sp}t[ =]?|--title[= ])[\"']?(${GH_TEXT_HEREDOC_RE} )?(${GH_TEXT_TYPES})(\([a-z0-9._-]+\))?(!|\?)?: "
-    echo "$COMMAND" | grep -qE -- "$seg_re" || return 0
+    _grep_q "$COMMAND" "$seg_re" || return 0
     _unfenced "$what" && text_ok=1
     _unfenced labels && labels_ok=1
     [ "$what" = pr ] && [ "$text_ok" = 1 ] && labels_ok=1
@@ -849,16 +848,16 @@ _gh_text() {
         [ "$text_ok" = 1 ] || [ "$labels_ok" = 1 ] || _gh_text_block "gh $what edit is user-run. (the user can lift it for a session with AGENT_UNFENCE=$what for the title and body, or AGENT_UNFENCE=labels for labels.)"
     fi
     while IFS= read -r seg; do
-        if echo "$seg" | grep -qE -- " (${sp}R|--repo)"; then
+        if _grep_q "$seg" " (${sp}R|--repo)"; then
             _gh_text_block "gh $what $sub targets the current repo -- no -R / --repo"
         fi
-        if echo "$seg" | grep -qE -- " --recover"; then
+        if _grep_q "$seg" " --recover"; then
             _gh_text_rewrite "--recover replays a title and body this policy cannot read -- pass them explicitly"
         fi
-        if [ "$conventional" = 1 ] && echo "$seg" | grep -qE -- " (${sp}t|--title)" && ! echo "$seg" | grep -qE -- "$title_re"; then
+        if [ "$conventional" = 1 ] && _grep_q "$seg" " (${sp}t|--title)" && ! _grep_q "$seg" "$title_re"; then
             _gh_text_rewrite "PR title must open with a lowercase conventional commits prefix (feat:, fix:, docs:, ...) -- inline, or on the first line of a quoted heredoc"
         fi
-        if echo "$seg" | grep -qE -- " (${sp}F|--body-file)"; then
+        if _grep_q "$seg" " (${sp}F|--body-file)"; then
             bodyfile=$(printf '%s' "$seg" | sed -E "s/.* (${sp}F|--body-file)[= ]?[\"']?([^\"' ]*).*/\2/")
             [[ "$bodyfile" == /* && -f "$bodyfile" && -r "$bodyfile" ]] || _gh_text_rewrite "body file must be an absolute path to a readable regular file (got '${bodyfile}')"
             grep -qiE -- "$GH_TEXT_ATTRIBUTION_RE" "$bodyfile" && _gh_text_rewrite "body file carries agent attribution (Co-Authored-By / Generated with) -- drop it"
@@ -884,9 +883,9 @@ _gh_text() {
             done
         done < <(_strip_quoted_heredocs "$COMMAND" | sed -E "s/${GH_TEXT_QUOTED_RE}//g" | grep -oE -- "$seg_re")
     fi
-    printf '%s' "$COMMAND" | grep -qE -- "$GH_TEXT_ENV_RE" && _gh_text_block "gh env overrides (GH_REPO, GH_HOST, GH_TOKEN, ...) are not yours"
+    _grep_q "$COMMAND" "$GH_TEXT_ENV_RE" && _gh_text_block "gh env overrides (GH_REPO, GH_HOST, GH_TOKEN, ...) are not yours"
     _strip_quoted_heredocs "$COMMAND" | sed -E "s/${GH_TEXT_HEREDOC_RE}//g" | grep -qE -- "$GH_TEXT_SUBST_RE" && _gh_text_rewrite "gh $what $sub text must be literal -- no \$(...), backticks or variables; put the title or body in a quoted heredoc (\$(cat <<'EOF' ... EOF)), where backticks and \$ are plain text"
-    printf '%s' "$COMMAND" | grep -qiE -- "$GH_TEXT_ATTRIBUTION_RE" && _gh_text_rewrite "text carries agent attribution (Co-Authored-By / Generated with) -- drop it"
+    _grep_q "$COMMAND" "$GH_TEXT_ATTRIBUTION_RE" i && _gh_text_rewrite "text carries agent attribution (Co-Authored-By / Generated with) -- drop it"
     printf '%s' "$COMMAND" | LC_ALL=C grep -qE -- "$GH_TEXT_NON_ASCII_RE" && _gh_text_rewrite "text must be ascii only (no emoji, em-dash, smart quotes)"
 }
 

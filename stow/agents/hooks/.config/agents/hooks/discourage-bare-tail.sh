@@ -17,11 +17,15 @@
 #   - literal `| tail` inside quoted string: git commit -m "fix | tail crash"
 
 # shellcheck source-path=SCRIPTDIR source=lib.sh
-. "$(dirname "$(readlink -f "$0")")/lib.sh" 2>/dev/null ||
+declare -F _fold >/dev/null || . "$(dirname "$(readlink -f "$0")")/lib.sh" 2>/dev/null ||
     { echo "BLOCKED: agents/hooks lib.sh is missing next to $0" >&2; exit 2; }
 
-INPUT=$(cat)
-COMMAND=$(_fold "$(printf '%s' "$INPUT" | jq -r '.command')")
+IFS= read -r -d "" INPUT || true
+if _req_cached; then
+    COMMAND=$(_fold "$_REQ_COMMAND")
+else
+    COMMAND=$(_fold "$(printf '%s' "$INPUT" | jq -r '.command')")
+fi
 
 # bad pattern 1: piped to tail/head. word boundary via [^[:alnum:]_] / EOL.
 # `[|]` (char class) for a literal pipe.
@@ -45,10 +49,10 @@ SEGMENTS=${SEGMENTS//;/$'\n'}
 bare=0
 while IFS= read -r seg; do
     [[ -z "$seg" ]] && continue
-    printf '%s' "$seg" | grep -qE -- "$PAT_PIPED" ||
-        printf '%s' "$seg" | grep -qE -- "$PAT_PROCSUB" ||
+    _grep_q "$seg" "$PAT_PIPED" ||
+        _grep_q "$seg" "$PAT_PROCSUB" ||
         continue
-    printf '%s' "$seg" | grep -qE -- "$PAT_TEE_OK" && continue
+    _grep_q "$seg" "$PAT_TEE_OK" && continue
     bare=1
     break
 done <<< "$SEGMENTS"
