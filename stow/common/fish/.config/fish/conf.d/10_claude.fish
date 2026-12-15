@@ -17,6 +17,6 @@ if type -q claude
                 DISABLE_ERROR_REPORTING=1 \
                 DO_NOT_TRACK=1
         end
-        __agent_run claude $vars claude --dangerously-skip-permissions $argv
+        env $vars claude --dangerously-skip-permissions $argv
     end
 end

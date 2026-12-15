@@ -3,7 +3,7 @@
 
 setup() {
     CONFD="$BATS_TEST_DIRNAME/../../stow/common/fish/.config/fish/conf.d"
-    SRC="cd $BATS_TEST_TMPDIR; source $CONFD/09_agent_run.fish; source $CONFD/10_kimi.fish"
+    SRC="cd $BATS_TEST_TMPDIR; source $CONFD/10_kimi.fish"
     FISH=$(command -v fish)
     BIN="$BATS_TEST_TMPDIR/bin"
     mkdir -p "$BIN"

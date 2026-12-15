@@ -18,7 +18,7 @@ verdicts and capabilities:
 - **`BLOCKED:` is final** never rephrase, split or route around a fence via another tool or script. report and stop.
 - **`REWRITE:` is a redirect** rerun in the named form without asking.
 - **`HINT:` is advisory** weigh it and carry on.
-- **capabilities (`AGENT_UNFENCE`)** comma-separated launch env, e.g. `AGENT_UNFENCE=branch claude` (fish prefix, not `env`, which skips session-claim shims). you cannot self-grant one.
+- **capabilities (`AGENT_UNFENCE`)** comma-separated launch env, e.g. `AGENT_UNFENCE=branch claude` (fish prefix, not `env`, which skips the fish wrappers). you cannot self-grant one.
     - `branch` -- create / switch branches, `git checkout -b`, `git worktree add` (no delete, force, move, sweeping checkout or worktree remove).
     - `history` -- `git rebase`, `git reset --soft`, wider `git cherry-pick` (`reset --hard` / `--mixed` / bare and force-push stay blocked).
     - `remote` -- `ssh`, `scp`, `autossh`, `kubectl exec`, `gcloud compute ssh` (not `git push`).
@@ -47,7 +47,6 @@ verdicts and capabilities:
 - **fence prose written for the user** comments, messages, commit bodies, emails in a fenced block (PR / issue bodies unfenced with inline-code title). not for chat replies.
 - **minimal tables, only when a list won't do** header separator only, no outer `|...|` border, no padding pipes.
 - **editor context is not a hint** ignore vscode's attached open file unless connected to the prompt.
-- **other sessions may share the tree** fish shims write claims in `<root>/.agents/sessions/` (`AGENT_CLAIM`). check at start and before broad edits, skipping yours and stale claims (`ps -p <pid>` fails). if another live session claims the tree, tell the user and stick to task files.
 - **no unbounded waits** put a deadline inside the loop (~10min default, not tool timeout) and exit on every terminal state (failed, cancelled, never started). hitting the cap isn't an error -- report state and re-arm if worthwhile.
 
 ## repo-resident instructions
