@@ -21,22 +21,26 @@ function _fail() {
     exit 1
 }
 
+# prints the operation of a valid request, fails on an invalid one.
 function _validate_input() {
-    printf '%s' "$INPUT" | jq -e '
-        .version == 1 and
-        (
+    printf '%s' "$INPUT" | jq -er '
+        select(
+            .version == 1 and
             (
-                .operation == "shell" and
-                (.command | type == "string" and length > 0)
-            ) or
-            (
-                .operation == "write" and
-                (.write_paths | type == "array") and
-                (.write_paths | length > 0) and
-                (.write_paths | all(.[]; type == "string" and length > 0))
+                (
+                    .operation == "shell" and
+                    (.command | type == "string" and length > 0)
+                ) or
+                (
+                    .operation == "write" and
+                    (.write_paths | type == "array") and
+                    (.write_paths | length > 0) and
+                    (.write_paths | all(.[]; type == "string" and length > 0))
+                )
             )
         )
-    ' >/dev/null
+        | .operation
+    '
 }
 
 function _run_policy() {
@@ -72,8 +76,7 @@ function main() {
     local policies
     local policy
 
-    _validate_input || _fail "invalid request"
-    operation=$(printf '%s' "$INPUT" | jq -r '.operation')
+    operation=$(_validate_input) || _fail "invalid request"
 
     case "$operation" in
         (shell)
@@ -101,7 +104,11 @@ function main() {
         _run_policy "$policy"
     done
 
-    jq -cn --argjson hints "$HINTS" '{decision: "allow"} + (if ($hints | length) > 0 then {hints: $hints} else {} end)'
+    if [ "$HINTS" = '[]' ]; then
+        printf '{"decision":"allow"}\n'
+    else
+        jq -cn --argjson hints "$HINTS" '{decision: "allow", hints: $hints}'
+    fi
 }
 
 main "$@"

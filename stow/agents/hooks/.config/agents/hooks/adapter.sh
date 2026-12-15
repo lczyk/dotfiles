@@ -95,6 +95,8 @@ function _evaluate() {
     verdict=$(printf '%s' "$request" | "$ENGINE")
     status=$?
     [ "$status" -eq 0 ] || _deny "BLOCKED: safety evaluator failed with status $status"
+    # PERF: the common verdict, no hints to relay, needs no parsing.
+    [ "$verdict" = '{"decision":"allow"}' ] && return
 
     decision=$(printf '%s' "$verdict" | jq -er '.decision')
     case "$decision" in

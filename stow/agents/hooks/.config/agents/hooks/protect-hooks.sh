@@ -24,8 +24,12 @@
     { echo "BLOCKED: agents/hooks lib.sh is missing next to $0" >&2; exit 2; }
 
 INPUT=$(cat)
-OPERATION=$(printf '%s' "$INPUT" | jq -r '.operation')
-COMMAND=$(_fold "$(printf '%s' "$INPUT" | jq -r '.command // empty')")
+FIELDS=$(printf '%s' "$INPUT" | jq -r '.operation, (.command // empty)')
+OPERATION=${FIELDS%%$'\n'*}
+COMMAND=
+if [[ "$FIELDS" == *$'\n'* ]]; then
+    COMMAND=$(_fold "${FIELDS#*$'\n'}")
+fi
 
 # expand the two home shorthands so `~/.claude/hooks/x` and `$HOME/.claude/...`
 # compare against the absolute globs below.

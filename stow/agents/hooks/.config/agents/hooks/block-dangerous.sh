@@ -151,6 +151,7 @@ done
 # the end of its `;` / `|` / `&` segment. <sub> is an ERE alternation; the
 # word has to end after it, so `git checkout` never matches checkout-index.
 _git_cmds() {
+    [[ "$COMMAND" == *git* ]] || return 0
     _segments "$COMMAND" | grep -oE -- "(^| )git ($1)( .*|$)" | sed -E 's/^ //'
 }
 
@@ -343,8 +344,13 @@ REMOTE_REASON="do not work in remote envs without explicit permission. (the user
 # NOTE: BLOCKED messages never echo the command back. the agent already has
 # it, and a truncated echo hid the part that tripped the fence.
 check() {
-    local reason="$1"
+    local reason="$1" pat
+    local -a any=()
     shift
+    # PERF: one grep over every pattern clears the common no-match case
+    # without a fork per pattern; only a hit walks them to name the culprit.
+    for pat in "$@"; do any+=(-e "$pat"); done
+    echo "$COMMAND" | grep -qE "${any[@]}" || return 0
     for pat in "$@"; do
         if echo "$COMMAND" | grep -qE -- "$pat"; then
             echo "BLOCKED: command matches '$pat'. $reason" >&2
