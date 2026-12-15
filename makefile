@@ -16,6 +16,10 @@ else
 PROFILE ?= x1
 endif
 
+# bats --jobs needs gnu parallel, so run serially on a host without it.
+NPROC := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)
+BATS  := bats $(if $(shell command -v parallel 2>/dev/null),--jobs $(NPROC))
+
 STOW_TARGET    ?= $(HOME)
 STOW_COMMON    := stow/common
 STOW_AGENTS    := stow/agents
@@ -98,23 +102,23 @@ test-cargo-%:
 
 .PHONY: test-hooks
 test-hooks:  ## Run bats tests for shell hooks
-	bats tests/hooks/
+	$(BATS) tests/hooks/
 
 .PHONY: test-agents
 test-agents:  ## Run bats tests for shared agent assets
-	bats tests/agents/
+	$(BATS) tests/agents/
 
 .PHONY: test-statusline
 test-statusline:  ## Run bats tests for claude statusline
-	bats tests/statusline/
+	$(BATS) tests/statusline/
 
 .PHONY: test-fish
 test-fish:  ## Run bats tests for fish helpers
-	bats tests/fish/
+	$(BATS) tests/fish/
 
 .PHONY: test-local
 test-local:  ## Run bats tests for ~/.local/bin scripts
-	bats tests/local/
+	$(BATS) tests/local/
 
 .PHONY: test-gh-retry
 test-gh-retry:  ## Run gh-retry built-in self-test
@@ -122,11 +126,11 @@ test-gh-retry:  ## Run gh-retry built-in self-test
 
 .PHONY: test-debx
 test-debx:  ## Run bats tests for debx
-	bats tests/debx/
+	$(BATS) tests/debx/
 
 .PHONY: test-git
 test-git:  ## Run bats tests for git filters
-	bats tests/git/
+	$(BATS) tests/git/
 
 .PHONY: test-py
 test-py:  ## Run pytest for python scripts
