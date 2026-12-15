@@ -47,6 +47,10 @@ Options:
                           window (aspect-fit), and updates live as new
                           matches land.
       --sort=<key>        Sort order: name (default), mtime, size
+      --no-hover-zoom     Don't enlarge an image when hovered (the glow
+                          highlight stays).
+      --bg=<hex>          Window background colour, e.g. `#1e1e2e` or `fff`
+                          (default: average of the images' backgrounds)
       --allow=<tokens>    Opt in to hard-to-reason-about glob shapes.
                           Comma-separated, repeatable. Use `-name` to remove.
                           Tokens:
@@ -80,6 +84,8 @@ struct Args {
     size: f32,
     sort: Sort,
     mode: Mode,
+    hover_zoom: bool,
+    bg: Option<egui::Color32>,
     allow_values: Vec<String>,
 }
 
@@ -95,6 +101,8 @@ fn parse_args(argv: &[String]) -> Args {
     let mut size: f32 = 192.0;
     let mut sort = Sort::Name;
     let mut mode = Mode::Grid;
+    let mut hover_zoom = true;
+    let mut bg: Option<egui::Color32> = None;
     let mut allow_values: Vec<String> = Vec::new();
 
     let mut i = 1;
@@ -136,6 +144,11 @@ fn parse_args(argv: &[String]) -> Args {
                 sort = parse_sort(&split_value("--sort").unwrap())
             }
             "--sort" => sort = parse_sort(&take_next(&mut i)),
+            "--no-hover-zoom" => hover_zoom = false,
+            "--bg" => bg = Some(parse_hex_color(&take_next(&mut i))),
+            _ if split_value("--bg").is_some() => {
+                bg = Some(parse_hex_color(&split_value("--bg").unwrap()))
+            }
             "-m" | "--mode" => mode = parse_mode(&take_next(&mut i)),
             _ if split_value("--mode").is_some() => {
                 mode = parse_mode(&split_value("--mode").unwrap())
@@ -164,8 +177,25 @@ fn parse_args(argv: &[String]) -> Args {
         size,
         sort,
         mode,
+        hover_zoom,
+        bg,
         allow_values,
     }
+}
+
+// `#rrggbb` / `#rgb`, leading `#` optional.
+fn parse_hex_color(v: &str) -> egui::Color32 {
+    let h = v.strip_prefix('#').unwrap_or(v);
+    let n = match (h.len(), h.chars().all(|c| c.is_ascii_hexdigit())) {
+        (3, true) => {
+            let n = u32::from_str_radix(h, 16).unwrap();
+            // #abc -> #aabbcc
+            ((n & 0xf00) << 8 | (n & 0x0f0) << 4 | (n & 0x00f)) * 0x11
+        }
+        (6, true) => u32::from_str_radix(h, 16).unwrap(),
+        _ => die(&format!("invalid --bg value: {v}")),
+    };
+    egui::Color32::from_rgb((n >> 16) as u8, (n >> 8) as u8, n as u8)
 }
 
 fn parse_cols(v: &str) -> usize {
@@ -577,6 +607,10 @@ struct Mosaic {
     mode: Mode,
     user_cols: Option<usize>,
     thumb_size: f32,
+    // how much a hovered quad grows at full lift. 0 with --no-hover-zoom.
+    hover_lift: f32,
+    // --bg override for the window fill; None -> avg of the image swatches.
+    bg: Option<egui::Color32>,
 
     paths: Vec<PathBuf>,
     thumbs: HashMap<PathBuf, Thumb>,
@@ -751,6 +785,7 @@ impl Mosaic {
         let status = format!("{name}   {tw}x{th}   q/esc quit");
 
         // same two-pass gl callback as the grid, just with a single quad.
+        let text_scale = 1.0 / ui.ctx().zoom_factor();
         let renderers = self.gl.clone();
         let clip = ui.clip_rect();
         ui.painter().add(egui::PaintCallback {
@@ -762,7 +797,7 @@ impl Mosaic {
                 }
                 let r = r.as_ref().unwrap();
                 r.grid.paint(painter, &info, std::slice::from_ref(&quad));
-                r.text.paint(painter, &info, &status, 8.0, 6.0, 22.5);
+                r.text.paint(painter, &info, &status, text_scale);
             })),
         });
     }
@@ -1216,20 +1251,20 @@ void main() {
         Some([u0, v0, u1, v1])
     }
 
-    // draw `text` with its top-left at (x, y) in egui points, glyphs `px` tall.
+    // draw `text` as the top-left readout. `scale` multiplies every point
+    // measure (position, glyph size, shadow offset).
     fn paint(
         &self,
         painter: &egui_glow::Painter,
         info: &egui::PaintCallbackInfo,
         text: &str,
-        x: f32,
-        y: f32,
-        px: f32,
+        scale: f32,
     ) {
         use glow::HasContext as _;
         let gl = painter.gl();
-        let gh = px;
-        let gw = px * self.glyph_w as f32 / self.glyph_h as f32;
+        let (x, y) = (8.0 * scale, 6.0 * scale);
+        let gh = 22.5 * scale;
+        let gw = gh * self.glyph_w as f32 / self.glyph_h as f32;
 
         // build the glyph quads in egui points: two triangles per glyph.
         let mut verts: Vec<f32> = Vec::with_capacity(text.len() * 24);
@@ -1275,7 +1310,7 @@ void main() {
             // offsets to spread it into a soft, slightly larger blob.
             gl.uniform_4_f32(Some(&self.u_color), 0.0, 0.0, 0.0, 0.5);
             for (ox, oy) in [(2.5, 2.5), (1.5, 2.5), (2.5, 1.5), (1.5, 1.5)] {
-                gl.uniform_2_f32(Some(&self.u_offset), ox, oy);
+                gl.uniform_2_f32(Some(&self.u_offset), ox * scale, oy * scale);
                 gl.draw_arrays(glow::TRIANGLES, 0, n);
             }
             gl.uniform_2_f32(Some(&self.u_offset), 0.0, 0.0);
@@ -1429,7 +1464,7 @@ impl eframe::App for Mosaic {
         let panel_frame = egui::Frame::central_panel(&ctx.style())
             .inner_margin(0.0)
             .outer_margin(0.0)
-            .fill(self.avg_bg());
+            .fill(self.bg.unwrap_or_else(|| self.avg_bg()));
         egui::CentralPanel::default()
             .frame(panel_frame)
             .show(ctx, |ui| {
@@ -1459,10 +1494,14 @@ impl eframe::App for Mosaic {
                 let layout = Layout::compute(avail, self.thumb_size, self.user_cols, n);
                 // a lifted cell is the biggest a thumb ever shows, so size the
                 // decode box to that: no re-decode on hover.
+                let hover_lift = self.hover_lift;
                 let want = decode_box(
-                    layout.cell_size * (1.0 + HOVER_LIFT),
+                    layout.cell_size * (1.0 + hover_lift),
                     ctx.pixels_per_point(),
                 );
+                // the readout stays the same on-screen size under egui's
+                // cmd +/- zoom, which scales everything drawn in points.
+                let text_scale = 1.0 / ctx.zoom_factor();
                 let dt = ctx.input(|i| i.stable_dt).min(0.1);
                 // the top-left readout, drawn in-shader over the grid.
                 let status = format!(
@@ -1636,7 +1675,7 @@ impl eframe::App for Mosaic {
                                         let tex = &t.frames[fi];
                                         let [tw, th] = tex.size();
                                         let fitted = fit_rect(cell_rect, tw as f32, th as f32);
-                                        let rect = expand_rect(fitted, 1.0 + HOVER_LIFT * anim);
+                                        let rect = expand_rect(fitted, 1.0 + hover_lift * anim);
                                         let fg = t
                                             .swatch
                                             .map(|s| {
@@ -1700,7 +1739,7 @@ impl eframe::App for Mosaic {
                                     }
                                     let r = r.as_ref().unwrap();
                                     r.grid.paint(painter, &info, &quads);
-                                    r.text.paint(painter, &info, &status, 8.0, 6.0, 22.5);
+                                    r.text.paint(painter, &info, &status, text_scale);
                                 },
                             )),
                         });
@@ -1738,7 +1777,7 @@ impl eframe::App for Mosaic {
     }
 }
 
-const HOVER_LIFT: f32 = 0.15; // hovered quad grows 15% at full lift
+const HOVER_LIFT: f32 = 0.15; // default hovered-quad growth at full lift
 const HOVER_SPEED: f32 = 12.0; // ease rate toward the hover target
 const DWELL: f32 = 0.1; // seconds the cursor must rest before the lift engages
 
@@ -1841,6 +1880,8 @@ fn main() -> eframe::Result<()> {
                 mode: args.mode,
                 user_cols: args.cols,
                 thumb_size: args.size,
+                hover_lift: if args.hover_zoom { HOVER_LIFT } else { 0.0 },
+                bg: args.bg,
                 paths: Vec::new(),
                 thumbs: HashMap::new(),
                 hover_anim: HashMap::new(),
@@ -1876,6 +1917,14 @@ mod tests {
         // floor + ceiling.
         assert_eq!(decode_box(10.0, 1.0), DECODE_STEP_PX);
         assert_eq!(decode_box(100_000.0, 2.0), DECODE_MAX_PX);
+    }
+
+    #[test]
+    fn hex_color_forms() {
+        let c = egui::Color32::from_rgb(0x1e, 0x1e, 0x2e);
+        assert_eq!(parse_hex_color("#1e1e2e"), c);
+        assert_eq!(parse_hex_color("1E1E2E"), c);
+        assert_eq!(parse_hex_color("#fff"), egui::Color32::WHITE);
     }
 
     #[test]
