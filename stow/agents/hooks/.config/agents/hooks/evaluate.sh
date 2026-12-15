@@ -53,6 +53,9 @@ function _parse_request() {
     # a command substitution drops trailing newlines, so the fields do too.
     while [[ "$_REQ_COMMAND" == *$'\n' ]]; do _REQ_COMMAND=${_REQ_COMMAND%$'\n'}; done
     while [[ "$_REQ_COMMAND_OR_EMPTY" == *$'\n' ]]; do _REQ_COMMAND_OR_EMPTY=${_REQ_COMMAND_OR_EMPTY%$'\n'}; done
+    # PERF: four policies match on the folded command, so fold it once here.
+    _REQ_FOLDED=
+    [ -z "$_REQ_COMMAND_OR_EMPTY" ] || _REQ_FOLDED=$(_fold "$_REQ_COMMAND_OR_EMPTY")
     _REQ_INPUT=$INPUT
 }
 

@@ -27,7 +27,7 @@ declare -F _fold >/dev/null || . "$(dirname "$(readlink -f "$0")")/lib.sh" 2>/de
 
 IFS= read -r -d "" INPUT || true
 if _req_cached; then
-    COMMAND=$(_fold "$_REQ_COMMAND")
+    COMMAND=$_REQ_FOLDED
 else
     COMMAND=$(_fold "$(printf '%s' "$INPUT" | jq -r '.command')")
 fi

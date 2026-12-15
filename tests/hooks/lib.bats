@@ -31,6 +31,8 @@ strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
     [ "$(fold $'x\n')" = "x " ]
     [ "$(fold '  lead')" = " lead" ]
     [ "$(fold '')" = "" ]
+    [ "$(fold $'a \t\n\n  b\n    c')" = "a b c" ]
+    [ "$(fold $'caf\xc3\xa9  \xff  x')" = $'caf\xc3\xa9 \xff x' ]
 }
 
 @test "grep_q matches line by line like grep, with i for case" {

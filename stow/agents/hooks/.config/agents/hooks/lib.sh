@@ -12,10 +12,9 @@ _fold() {
     local s=$1
     s=${s//$'\\\n'/$'\n'}
     [[ "$s" == *\\ ]] && s=${s%\\}
-    s=${s//$'\n'/ }
-    s=${s//$'\t'/ }
-    while [[ "$s" == *"  "* ]]; do s=${s//  / }; done
-    printf '%s' "$s"
+    # PERF: bash 3.2 squeezes space runs in quadratic time, seconds on a long
+    # heredoc. the C locale keeps tr bytewise, so no command is malformed to it.
+    printf '%s' "$s" | LC_ALL=C tr -s '\n\t' '  '
 }
 
 # _grep_q <text> <ere> [i]: `echo "$text" | grep -qE[i] -- "$ere"` without the
