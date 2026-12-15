@@ -18,7 +18,6 @@ _PHRASES = [
     # hedging
     r"i think", r"i believe", r"it seems", r"perhaps", r"probably", r"might want to",
     r"you may want to", r"it's possible that",
-    #
 ]
 
 _RE = re.compile(r"\b(?:" + "|".join(_PHRASES) + r")\b", re.IGNORECASE)

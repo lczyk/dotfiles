@@ -17,7 +17,6 @@ _COMMON = [
     "HTTPS?", "JSON", "LLMs?", "CI", "CD", "URLs?", "CPUs?", "RAM", "AI", "TCP", "UDP",
     "ASCII", "IDs?", "APIs?", "CLIs?", "HTML", "SQL", "YAML", "TOML", "SSH", "UTF-8",
     "GitHub", "SQLite",
-    #
 ]
 
 _RE = re.compile(r"(?<![\w/.-])(?:" + "|".join(_COMMON) + r")(?![\w-])")

@@ -15,7 +15,6 @@ _US = [
     r"customiz\w*", r"serializ\w*", r"normaliz\w*", r"prioritiz\w*", r"minimiz\w*",
     r"maximiz\w*", r"summariz\w*", r"utiliz\w*", r"reorganiz\w*", r"standardiz\w*", r"canceled", r"canceling", r"modeling",
     r"modeled", r"traveled", r"traveling", r"labeled", r"labeling", r"catalog", r"defense",
-    #
 ]
 
 _RE = re.compile(r"\b(?:" + "|".join(_US) + r")\b", re.IGNORECASE)

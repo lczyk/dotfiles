@@ -12,7 +12,6 @@ status_line = [
     "weekly-limit",
     "git-branch",
     "fast-mode",
-    #
 ]
 screen_reader_detection_done = true
 

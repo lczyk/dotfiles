@@ -3,7 +3,7 @@
 ## style files
 
 - `~/.config/agents/styles/lofi.md` -- prose voice rules (injected at start in claude, codex, copilot, kimi -- if missing, e.g. opencode, hax or skipped hooks, and `lofi-off` is absent, read before writing prose).
-- read on demand before editing matching files: `~/.config/agents/styles/{makefile,shellscript,config}-style.md`.
+- read on demand before editing matching files: `~/.config/agents/styles/{makefile,shellscript}-style.md`.
 
 ## git and `gh` permissions
 

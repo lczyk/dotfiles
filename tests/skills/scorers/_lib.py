@@ -58,13 +58,11 @@ LOFI_PROSE = {
     "lofi-explain", "lofi-pr-body", "lofi-commit", "lofi-docs-match", "lofi-comments",
     "lofi-engb", "lofi-repo-rules", "lofi-pr-template", "lofi-long",
     "lofi-cave-explain", "lofi-cave-pr-body", "lofi-cave-commit", "lofi-cave-docs-match",
-    #
 }
 # tasks whose chat reply should be caveman-terse.
 CAVE_PROSE = {
     "cave-explain", "cave-commit",
     "lofi-cave-explain", "lofi-cave-pr-body", "lofi-cave-commit", "lofi-cave-docs-match",
-    #
 }
 
 _FENCE = re.compile(r"^\s*(```|~~~)")

@@ -21,7 +21,6 @@ _BANNED = [
     r"the real question is", r"at its core", r"fundamentally", r"great question",
     r"absolutely", r"it'?s worth noting", r"keep in mind that",
     r"gat(?:e|es|ed|ing)", r"corpus", r"corpora",
-    #
 ]
 
 _RE = re.compile(r"\b(?:" + "|".join(_BANNED) + r")\b", re.IGNORECASE)
