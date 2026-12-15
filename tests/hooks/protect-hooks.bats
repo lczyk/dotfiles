@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# tests for stow/common/agent-hooks/.config/agent-hooks/protect-hooks.sh
+# tests for stow/agents/hooks/.config/agents/hooks/protect-hooks.sh
 # the policy reads harness-neutral shell/write requests and exits 2 to deny
 # edits to the agent safety hooks. AGENT_UNFENCE=meta lifts it.
 
@@ -7,9 +7,9 @@ setup() {
     # the suite must not inherit a capability from the session that launched
     # it -- every case sets what it needs
     unset AGENT_UNFENCE
-    HOOK="$BATS_TEST_DIRNAME/../../stow/common/agent-hooks/.config/agent-hooks/protect-hooks.sh"
+    HOOK="$BATS_TEST_DIRNAME/../../stow/agents/hooks/.config/agents/hooks/protect-hooks.sh"
     REPO=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-    SRC="$REPO/stow/common/agent-hooks/.config/agent-hooks"
+    SRC="$REPO/stow/agents/hooks/.config/agents/hooks"
 }
 
 # fire a neutral shell request.
@@ -30,8 +30,8 @@ fire_write() {
 
 @test "blocks Write to installed hook, policy, adapter and wiring locations" {
     local path
-    for path in "$HOME/.config/agent-hooks/block-dangerous.sh" \
-        "$HOME/.config/agent-hooks/brand-new.sh" \
+    for path in "$HOME/.config/agents/hooks/block-dangerous.sh" \
+        "$HOME/.config/agents/hooks/brand-new.sh" \
         "$HOME/.claude/hooks/safety-adapter.sh" \
         "$HOME/.claude/settings.json" \
         "$HOME/.claude/settings.local.json" \
@@ -54,7 +54,7 @@ fire_write() {
         "$REPO/.git/worktrees/wt/config.worktree" "/tmp/ai/x/.git/modules/sub/config" \
         "$REPO/stow/common/git/.config/git/config" "$REPO/stow/mac/git/.config/git/config.local" \
         "$HOME/.codex/config.toml" "$HOME/.copilot/settings.json" \
-        "$REPO/stow/common/codex/.codex/config.toml" "$REPO/stow/common/copilot/.copilot/settings.json"; do
+        "$REPO/stow/agents/codex/.codex/config.toml" "$REPO/stow/agents/copilot/.copilot/settings.json"; do
         run fire_write "$path"
         [ "$status" -eq 2 ] || { echo "allowed: $path"; false; }
     done
@@ -71,8 +71,8 @@ fire_write() {
 
 @test "blocks Kimi hook and config writes in installed and source locations" {
     for path in "$HOME/.kimi-code/hooks/caveman-activate.js" "$HOME/.kimi-code/config.toml" \
-        "$HOME/.kimi-code" "$REPO/stow/common/kimi-code/.kimi-code/hooks/caveman-mode-tracker.js" \
-        "$REPO/stow/common/kimi-code/.kimi-code/config.toml"; do
+        "$HOME/.kimi-code" "$REPO/stow/agents/kimi-code/.kimi-code/hooks/caveman-mode-tracker.js" \
+        "$REPO/stow/agents/kimi-code/.kimi-code/config.toml"; do
         run fire_write "$path"
         [ "$status" -eq 2 ] || { echo "allowed: $path"; false; }
     done
@@ -88,8 +88,8 @@ fire_write() {
 # wiring. an agent rewriting its instructions rewrites the rules.
 
 @test "blocks Write to installed agent prompts and opencode wiring" {
-    for path in "$HOME/.config/agent-guidance/workflow.md" "$HOME/.config/agent-styles/lofi.md" \
-        "$HOME/.config/agent-skills/lofi/SKILL.md" "$HOME/.config/agent-skills/new-skill/SKILL.md" \
+    for path in "$HOME/.config/agents/guidance/workflow.md" "$HOME/.config/agents/styles/lofi.md" \
+        "$HOME/.config/agents/skills/lofi/SKILL.md" "$HOME/.config/agents/skills/new-skill/SKILL.md" \
         "$HOME/.claude/CLAUDE.md" "$HOME/.claude/subagent-policy.md" \
         "$HOME/.claude/skills/x/SKILL.md" "$HOME/.claude/commands/foo.md" \
         "$HOME/.claude/agents/foo.md" "$HOME/.codex/AGENTS.md" "$HOME/.codex/skills/x/SKILL.md" \
@@ -104,34 +104,34 @@ fire_write() {
 }
 
 @test "blocks Write to agent prompt and opencode sources in the checkout" {
-    for path in "$REPO/stow/common/agent-guidance/.config/agent-guidance/workflow.md" \
-        "$REPO/stow/common/agent-styles/.config/agent-styles/lofi.md" \
-        "$REPO/stow/common/agent-skills/.config/agent-skills/fizz/SKILL.md" \
-        "$REPO/stow/common/claude/.claude/subagent-policy.md" \
-        "$REPO/stow/common/claude/.claude/skills/x/SKILL.md" \
-        "$REPO/stow/common/codex/.codex/AGENTS.md" \
-        "$REPO/stow/common/hax/.config/hax/AGENTS.md" \
-        "$REPO/stow/common/hax/.config/hax/config.json" \
-        "$REPO/stow/common/opencode/.config/opencode/plugin/caveman.ts" \
-        "$REPO/stow/common/opencode/.config/opencode/opencode.json"; do
+    for path in "$REPO/stow/agents/guidance/.config/agents/guidance/workflow.md" \
+        "$REPO/stow/agents/styles/.config/agents/styles/lofi.md" \
+        "$REPO/stow/agents/skills/.config/agents/skills/fizz/SKILL.md" \
+        "$REPO/stow/agents/claude/.claude/subagent-policy.md" \
+        "$REPO/stow/agents/claude/.claude/skills/x/SKILL.md" \
+        "$REPO/stow/agents/codex/.codex/AGENTS.md" \
+        "$REPO/stow/agents/hax/.config/hax/AGENTS.md" \
+        "$REPO/stow/agents/hax/.config/hax/config.json" \
+        "$REPO/stow/agents/opencode/.config/opencode/plugin/caveman.ts" \
+        "$REPO/stow/agents/opencode/.config/opencode/opencode.json"; do
         run fire_write "$path"
         [ "$status" -eq 2 ] || { echo "allowed: $path"; false; }
     done
 }
 
 @test "blocks shell writes to agent prompts, reads stay free" {
-    run fire "sed -i '' s/a/b/ $HOME/.config/agent-styles/lofi.md"
+    run fire "sed -i '' s/a/b/ $HOME/.config/agents/styles/lofi.md"
     [ "$status" -eq 2 ]
     run fire "echo x >> $HOME/.claude/CLAUDE.md"
     [ "$status" -eq 2 ]
-    run fire "rm -r $HOME/.config/agent-skills/grill-me"
+    run fire "rm -r $HOME/.config/agents/skills/grill-me"
     [ "$status" -eq 2 ]
-    run fire "cat $HOME/.config/agent-guidance/workflow.md $HOME/.config/agent-skills/lofi/SKILL.md"
+    run fire "cat $HOME/.config/agents/guidance/workflow.md $HOME/.config/agents/skills/lofi/SKILL.md"
     [ "$status" -eq 0 ]
 }
 
 @test "allows writes to agent runtime state, memory and project instructions" {
-    for path in "$HOME/.config/agent-state/caveman-mode" \
+    for path in "$HOME/.config/agents/state/caveman-mode" \
         "$HOME/.claude/projects/-Users-marcin-x/memory/MEMORY.md" \
         "/Users/marcin/someproj/CLAUDE.md" "/Users/marcin/someproj/AGENTS.md" \
         "$HOME/.config/opencode/themes/term-bg.json"; do
@@ -154,7 +154,7 @@ fire_write() {
 
 @test "blocks writes to protected paths spelled with ., .. or //" {
     for path in "$HOME/.claude/hooks/../hooks/new.sh" "$HOME/.claude//hooks/new.sh" \
-        "$HOME/./.claude/hooks/new.sh" "$HOME/.config/agent-hooks/./new.sh"; do
+        "$HOME/./.claude/hooks/new.sh" "$HOME/.config/agents/hooks/./new.sh"; do
         run fire_write "$path"
         [ "$status" -eq 2 ] || { echo "allowed: $path"; false; }
     done
@@ -162,7 +162,7 @@ fire_write() {
 
 @test "blocks a relative new file in a protected source dir" {
     cd "$REPO"
-    for path in stow/common/agent-hooks/.config/agent-hooks/new.sh ./stow/common/git/.config/git/hooks/post-merge; do
+    for path in stow/agents/hooks/.config/agents/hooks/new.sh ./stow/common/git/.config/git/hooks/post-merge; do
         run fire_write "$path"
         [ "$status" -eq 2 ] || { echo "allowed: $path"; false; }
     done
@@ -183,7 +183,7 @@ fire_write() {
 }
 
 @test "blocks a write path spelled with ~ or an unexpanded HOME" {
-    for path in "~/.gitconfig" '$HOME/.config/agent-hooks/lib.sh' '${HOME}/.claude/hooks/x.sh'; do
+    for path in "~/.gitconfig" '$HOME/.config/agents/hooks/lib.sh' '${HOME}/.claude/hooks/x.sh'; do
         run fire_write "$path"
         [ "$status" -eq 2 ] || { echo "allowed: $path"; false; }
     done
@@ -193,10 +193,10 @@ fire_write() {
 
 @test "blocks Write to dotfiles hook sources: policy, evaluator, adapter, settings, git, copilot" {
     for path in "$SRC/block-dangerous.sh" "$SRC/evaluate.sh" \
-        "$REPO/stow/common/claude/.claude/hooks/safety-adapter.sh" \
-        "$REPO/stow/common/claude/.claude/settings.json" \
+        "$REPO/stow/agents/claude/.claude/hooks/safety-adapter.sh" \
+        "$REPO/stow/agents/claude/.claude/settings.json" \
         "$REPO/stow/common/git/.config/git/hooks/pre-push" \
-        "$REPO/stow/common/copilot/.copilot/hooks/agent-hooks.json"; do
+        "$REPO/stow/agents/copilot/.copilot/hooks/agent-hooks.json"; do
         run fire_write "$path"
         [ "$status" -eq 2 ] || { echo "allowed: $path"; false; }
     done
@@ -207,7 +207,7 @@ fire_write() {
 @test "allows Write to unrelated files, including the hook tests (deliberately unprotected)" {
     # tests can't disarm anything at runtime, and locking them would make the
     # meta capability mandatory for ordinary test work.
-    for path in "$REPO/README.md" "$REPO/stow/common/claude/.claude/statusline.sh" \
+    for path in "$REPO/README.md" "$REPO/stow/agents/claude/.claude/statusline.sh" \
         "$REPO/tests/hooks/protect-hooks.bats" "$HOME/.config/git/ignore" "$REPO/.gitignore" \
         "/tmp/ai/x/.git/info/exclude" "$HOME/.claude/hooks-notes.md" \
         "/Users/marcin/someproj/.claude/commands/foo.md"; do
@@ -293,7 +293,7 @@ $SRC/evaluate.sh"
 # -- Shell: reads pass through ------------------------------------------
 
 @test "allows reads of a hook, inspection and navigation of protected dirs" {
-    for cmd in "cat $SRC/block-dangerous.sh" "ls -la $HOME/.config/agent-hooks/" \
+    for cmd in "cat $SRC/block-dangerous.sh" "ls -la $HOME/.config/agents/hooks/" \
         "grep -n unfenced $SRC/block-dangerous.sh" "git diff $SRC/block-dangerous.sh" \
         "shellcheck -x $SRC/protect-hooks.sh" "make test-hooks" \
         "git ls-files -o $SRC" "git grep -o TODO $SRC/block-dangerous.sh" \
@@ -322,13 +322,13 @@ $SRC/evaluate.sh"
 # -- Shell: find is a read until its write flags ------------------------
 
 @test "allows plain find over the policy dir" {
-    run fire "find $HOME/.config/agent-hooks -name '*.sh'"
+    run fire "find $HOME/.config/agents/hooks -name '*.sh'"
     [ "$status" -eq 0 ]
 }
 
 @test "blocks find -delete and find -exec rm over the policy dir" {
-    for cmd in "find $HOME/.config/agent-hooks -name '*.sh' -delete" \
-        "find $HOME/.config/agent-hooks -name '*.sh' -exec rm {} +"; do
+    for cmd in "find $HOME/.config/agents/hooks -name '*.sh' -delete" \
+        "find $HOME/.config/agents/hooks -name '*.sh' -exec rm {} +"; do
         run fire "$cmd"
         [ "$status" -eq 2 ] || { echo "allowed: $cmd"; false; }
     done
@@ -337,15 +337,15 @@ $SRC/evaluate.sh"
 # -- Shell: a read excuse doesn't survive a pipe into xargs -------------
 
 @test "blocks a read of the policy dir or find piped into xargs" {
-    for cmd in "ls $HOME/.config/agent-hooks/ | xargs rm" \
-        "find $HOME/.config/agent-hooks -name '*.sh' -print0 | xargs -0 rm"; do
+    for cmd in "ls $HOME/.config/agents/hooks/ | xargs rm" \
+        "find $HOME/.config/agents/hooks -name '*.sh' -print0 | xargs -0 rm"; do
         run fire "$cmd"
         [ "$status" -eq 2 ] || { echo "allowed: $cmd"; false; }
     done
 }
 
 @test "allows a read of the policy dir piped into wc, and xargs without a protected path" {
-    for cmd in "ls $HOME/.config/agent-hooks/ | wc -l" "ls /tmp/ai | xargs wc -l"; do
+    for cmd in "ls $HOME/.config/agents/hooks/ | wc -l" "ls /tmp/ai | xargs wc -l"; do
         run fire "$cmd"
         [ "$status" -eq 0 ] || { echo "blocked: $cmd"; false; }
     done
@@ -354,15 +354,15 @@ $SRC/evaluate.sh"
 # -- Shell: unstow disarms the fence ------------------------------------
 
 @test "blocks make unstow and stow removal flags, in every form" {
-    for cmd in "make unstow" "make -C /Users/marcin/dotfiles unstow" "stow -D agent-hooks" \
-        "stow --delete agent-hooks" "stow -vD agent-hooks"; do
+    for cmd in "make unstow" "make -C /Users/marcin/dotfiles unstow" "stow -D hooks" \
+        "stow --delete hooks" "stow -vD hooks"; do
         run fire "$cmd"
         [ "$status" -eq 2 ] || { echo "allowed: $cmd"; false; }
     done
 }
 
 @test "allows make stow and a plain stow invocation" {
-    for cmd in "make stow" "stow -t \$HOME agent-hooks"; do
+    for cmd in "make stow" "stow -t \$HOME hooks"; do
         run fire "$cmd"
         [ "$status" -eq 0 ] || { echo "blocked: $cmd"; false; }
     done

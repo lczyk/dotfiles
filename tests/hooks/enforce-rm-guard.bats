@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
-# tests for stow/common/agent-hooks/.config/agent-hooks/enforce-rm-guard.sh
+# tests for stow/agents/hooks/.config/agents/hooks/enforce-rm-guard.sh
 # the policy reads a neutral shell request and exits 2 to deny an rm whose
 # argument holds a variable that is not guarded with ${VAR:?}.
 
 setup() {
-    HOOK="$BATS_TEST_DIRNAME/../../stow/common/agent-hooks/.config/agent-hooks/enforce-rm-guard.sh"
+    HOOK="$BATS_TEST_DIRNAME/../../stow/agents/hooks/.config/agents/hooks/enforce-rm-guard.sh"
 }
 
 # pipe a neutral shell request with the given command.

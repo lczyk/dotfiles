@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
-# tests for stow/common/claude/.claude/statusline.d/30-context.sh
+# tests for stow/agents/claude/.claude/statusline.d/30-context.sh
 
 setup() {
-    BADGE="$BATS_TEST_DIRNAME/../../stow/common/claude/.claude/statusline.d/30-context.sh"
+    BADGE="$BATS_TEST_DIRNAME/../../stow/agents/claude/.claude/statusline.d/30-context.sh"
 }
 
 strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }

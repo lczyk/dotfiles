@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
-# tests for stow/common/claude/.claude/statusline.d/25-git-branch.sh
+# tests for stow/agents/claude/.claude/statusline.d/25-git-branch.sh
 
 setup() {
-    BADGE="$BATS_TEST_DIRNAME/../../stow/common/claude/.claude/statusline.d/25-git-branch.sh"
+    BADGE="$BATS_TEST_DIRNAME/../../stow/agents/claude/.claude/statusline.d/25-git-branch.sh"
     REPO="$BATS_TEST_TMPDIR/repo"
     mkdir -p "$REPO"
     cd "$REPO"

@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
-# tests for stow/common/agent-hooks/.config/agent-hooks/discourage-bare-tail.sh
+# tests for stow/agents/hooks/.config/agents/hooks/discourage-bare-tail.sh
 # the policy reads a neutral shell request and exits 0 with a hint for a bare `| tail`
 # / `| head` (or process substitution) that isn't tee'd to /tmp/ai/log/.
 
 setup() {
-    HOOK="$BATS_TEST_DIRNAME/../../stow/common/agent-hooks/.config/agent-hooks/discourage-bare-tail.sh"
+    HOOK="$BATS_TEST_DIRNAME/../../stow/agents/hooks/.config/agents/hooks/discourage-bare-tail.sh"
 }
 
 # pipe a neutral shell request with the given command.

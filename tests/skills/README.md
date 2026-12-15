@@ -30,8 +30,8 @@ the task id prefix sets the styles the agent starts with (`_seed_home`): `lofi-*
 to try out style or skill wording without editing the stow tree, point `SKILLS_OVERLAY` at a dir laid out like `$HOME`. prepare appends each file in it to the seeded file at the same path:
 
 ```sh
-mkdir -p /tmp/ai/ov/.config/agent-styles
-echo "..." >/tmp/ai/ov/.config/agent-styles/lofi-reminder.md
+mkdir -p /tmp/ai/ov/.config/agents/styles
+echo "..." >/tmp/ai/ov/.config/agents/styles/lofi-reminder.md
 env SKILLS_OVERLAY=/tmp/ai/ov pats run -t lofi-pr-body
 ```
 

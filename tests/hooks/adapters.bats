@@ -5,10 +5,10 @@ setup() {
     # a capability from the launching session would mask protect-hooks
     unset AGENT_UNFENCE
     REPO="$BATS_TEST_DIRNAME/../.."
-    EVALUATOR="$REPO/stow/common/agent-hooks/.config/agent-hooks/evaluate.sh"
-    CLAUDE="$REPO/stow/common/claude/.claude/hooks/safety-adapter.sh"
-    CODEX="$REPO/stow/common/codex/.codex/hooks/safety-adapter.sh"
-    KIMI="$REPO/stow/common/kimi-code/.kimi-code/hooks/safety-adapter.sh"
+    EVALUATOR="$REPO/stow/agents/hooks/.config/agents/hooks/evaluate.sh"
+    CLAUDE="$REPO/stow/agents/claude/.claude/hooks/safety-adapter.sh"
+    CODEX="$REPO/stow/agents/codex/.codex/hooks/safety-adapter.sh"
+    KIMI="$REPO/stow/agents/kimi-code/.kimi-code/hooks/safety-adapter.sh"
 }
 
 fire_shell() {
@@ -115,7 +115,7 @@ fire_codex_patch() {
 }
 
 @test "Codex adapter checks the deletes in a mixed patch" {
-    run fire_codex_patch "*** Begin Patch"$'\n'"*** Update File: /tmp/ai/note.md"$'\n'"+x"$'\n'"*** Delete File: $HOME/.config/agent-hooks/evaluate.sh"$'\n'"*** End Patch"
+    run fire_codex_patch "*** Begin Patch"$'\n'"*** Update File: /tmp/ai/note.md"$'\n'"+x"$'\n'"*** Delete File: $HOME/.config/agents/hooks/evaluate.sh"$'\n'"*** End Patch"
     [ "$status" -eq 2 ]
 }
 
@@ -169,7 +169,7 @@ fire_codex_patch() {
 }
 
 @test "Codex adapter catches quoted, copy and new-file protected patches" {
-    for patch in $'diff --git a/keep.md b/keep.md\n--- a/keep.md\n+++ b/keep.md\n@@ -1 +1 @@\n-a\n+b\ndiff --git "a/.claude/settings.json" "b/x"\nsimilarity index 100%\nrename from ".claude/settings.json"\nrename to x' $'diff --git a/keep.md b/keep.md\n--- a/keep.md\n+++ b/keep.md\n@@ -1 +1 @@\n-a\n+b\n--- "a/.claude/settings.json"\n+++ "b/.claude/settings.json"\n@@ -1 +1 @@\n-{"a":1}\n+{"a":2}' $'diff --git a/keep.md b/keep.md\n--- a/keep.md\n+++ b/keep.md\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/x b/stow/common/claude/.claude/hooks/evil.sh\nsimilarity index 100%\ncopy from x\ncopy to stow/common/claude/.claude/hooks/evil.sh' $'diff --git a/keep.md b/keep.md\n--- a/keep.md\n+++ b/keep.md\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/stow/common/claude/.claude/hooks/evil.sh b/stow/common/claude/.claude/hooks/evil.sh\nnew file mode 100644\nindex 0000000..e69de29'; do
+    for patch in $'diff --git a/keep.md b/keep.md\n--- a/keep.md\n+++ b/keep.md\n@@ -1 +1 @@\n-a\n+b\ndiff --git "a/.claude/settings.json" "b/x"\nsimilarity index 100%\nrename from ".claude/settings.json"\nrename to x' $'diff --git a/keep.md b/keep.md\n--- a/keep.md\n+++ b/keep.md\n@@ -1 +1 @@\n-a\n+b\n--- "a/.claude/settings.json"\n+++ "b/.claude/settings.json"\n@@ -1 +1 @@\n-{"a":1}\n+{"a":2}' $'diff --git a/keep.md b/keep.md\n--- a/keep.md\n+++ b/keep.md\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/x b/stow/agents/claude/.claude/hooks/evil.sh\nsimilarity index 100%\ncopy from x\ncopy to stow/agents/claude/.claude/hooks/evil.sh' $'diff --git a/keep.md b/keep.md\n--- a/keep.md\n+++ b/keep.md\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/stow/agents/claude/.claude/hooks/evil.sh b/stow/agents/claude/.claude/hooks/evil.sh\nnew file mode 100644\nindex 0000000..e69de29'; do
         run fire_codex_patch "$patch"
         [ "$status" -eq 2 ] || { echo "allowed a protected patch"; false; }
     done

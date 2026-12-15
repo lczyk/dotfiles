@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
-# tests for stow/common/agent-hooks/.config/agent-hooks/enforce-log-suffix.sh
+# tests for stow/agents/hooks/.config/agents/hooks/enforce-log-suffix.sh
 # the policy reads a neutral shell request and exits 2 to deny any write under
 # /tmp/ai/log/ whose final path component is not *.log.
 
 setup() {
-    HOOK="$BATS_TEST_DIRNAME/../../stow/common/agent-hooks/.config/agent-hooks/enforce-log-suffix.sh"
+    HOOK="$BATS_TEST_DIRNAME/../../stow/agents/hooks/.config/agents/hooks/enforce-log-suffix.sh"
 }
 
 # pipe a neutral shell request with the given command.

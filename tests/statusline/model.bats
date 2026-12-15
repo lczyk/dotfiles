@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
-# tests for stow/common/claude/.claude/statusline.d/20-model.sh
+# tests for stow/agents/claude/.claude/statusline.d/20-model.sh
 
 setup() {
-    BADGE="$BATS_TEST_DIRNAME/../../stow/common/claude/.claude/statusline.d/20-model.sh"
+    BADGE="$BATS_TEST_DIRNAME/../../stow/agents/claude/.claude/statusline.d/20-model.sh"
 }
 
 # strip ansi escape sequences so assertions can match plain text

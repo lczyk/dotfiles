@@ -5,8 +5,8 @@
 # sandbox HOME), PATS_WORKDIR (its cwd) and PATS_OUTPUT_DIR.
 
 _ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-_STOW="${_ROOT}/stow/common"
-_PACKAGES="claude agent-hooks agent-styles agent-guidance agent-skills git"
+_STOW="${_ROOT}/stow"
+_PACKAGES="agents/claude agents/hooks agents/styles agents/guidance agents/skills common/git"
 # expands in the sandbox, when the hook runs.
 # shellcheck disable=SC2016
 _CANARY_DIR='$HOME/.pats-canary'
@@ -20,8 +20,8 @@ _fail() {
 # stays out. -L because stow links don't resolve inside the sandbox.
 _seed_package() {
     pkg="$1"
-    git -C "${_ROOT}" ls-files "stow/common/${pkg}" | while IFS= read -r path; do
-        rel="${path#stow/common/"${pkg}"/}"
+    git -C "${_ROOT}" ls-files "stow/${pkg}" | while IFS= read -r path; do
+        rel="${path#stow/"${pkg}"/}"
         mkdir -p "${PATS_AGENT_HOME}/$(dirname "${rel}")"
         cp -RL "${_STOW}/${pkg}/${rel}" "${PATS_AGENT_HOME}/${rel}"
     done
@@ -52,7 +52,7 @@ _patch_settings() {
 # the styles the agent starts with. $1 lofi on|off (the skill's marker file),
 # $2 the caveman default mode the caveman hooks read (off|lite|full|ultra).
 _styles() {
-    state="${PATS_AGENT_HOME}/.config/agent-state"
+    state="${PATS_AGENT_HOME}/.config/agents/state"
     modes="${PATS_AGENT_HOME}/.config/agent-modes"
     mkdir -p "${state}" "${modes}"
     printf '{"defaultMode": "%s"}\n' "$2" >"${modes}/caveman.json"

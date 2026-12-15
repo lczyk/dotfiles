@@ -23,6 +23,7 @@ See `make help` for all targets.
 packages live under:
 
 - `stow/common/<pkg>/` -- stowed on every host.
+- `stow/agents/<pkg>/` -- agent harnesses and their shared assets, stowed on every host.
 - `stow/mac/<pkg>/` -- stowed on macos only.
 - `stow/x1/<pkg>/` -- stowed on the x1 linux laptop.
 - `stow/armstrong/<pkg>/` -- stowed on the headless armstrong server.
@@ -33,7 +34,7 @@ sub-file splits use the host program's own include mechanism. e.g. `stow/common/
 
 ## claude settings churn
 
-claude-code rewrites transient keys (`effortLevel`, `model`, `skipWorkflowUsageWarning`, `theme`, `tui`, `voice`, `voiceEnabled`) back into the stowed `stow/common/claude/.claude/settings.json`, which used to cause git churn and stash conflicts. a `claudecfg` git clean filter strips those keys from the tracked version while leaving your live file untouched. per-model `effortLevel` values are also stripped, except for `claude-haiku-5-5`; `maxEffortLevel` and other per-model settings stay tracked:
+claude-code rewrites transient keys (`effortLevel`, `model`, `skipWorkflowUsageWarning`, `theme`, `tui`, `voice`, `voiceEnabled`) back into the stowed `stow/agents/claude/.claude/settings.json`, which used to cause git churn and stash conflicts. a `claudecfg` git clean filter strips those keys from the tracked version while leaving your live file untouched. per-model `effortLevel` values are also stripped, except for `claude-haiku-5-5`; `maxEffortLevel` and other per-model settings stay tracked:
 
 - filter def: `[filter "claudecfg"]` in `stow/common/git/.config/git/config` (`jq -S`, sorted so key-reordering can't churn either).
 - `.gitattributes` (repo root) maps `settings.json` to the filter.
@@ -47,29 +48,34 @@ caveat: needs `jq`, and the filter def must be live (`make stow`) before committ
 
 ## claude model fallback
 
-`switchModelsOnFlag` in `stow/common/claude/.claude/settings.json` controls automatic model fallback when a safety classifier flags a request. `true` retries on the fallback model without asking; `false` asks first in interactive sessions. it does not affect manual `/model` switching.
+`switchModelsOnFlag` in `stow/agents/claude/.claude/settings.json` controls automatic model fallback when a safety classifier flags a request. `true` retries on the fallback model without asking; `false` asks first in interactive sessions. it does not affect manual `/model` switching.
 
 ## agent harnesses
 
-claude code is the primary harness. harness-neutral sources live under
-`~/.config/agent-*`; the claude, codex, copilot, kimi, and opencode packages are
-thin adapters around them:
+claude code is the primary harness. harness-neutral sources live in
+`stow/agents/` and install under
+`~/.config/agents/`. the claude, codex, copilot, hax, kimi, opencode and pi
+packages sit beside them in `stow/agents/` and are thin adapters around them:
 
-- `agent-guidance` -- workflow rules.
-- `agent-styles` -- lofi and language-specific style guides.
-- `agent-skills` -- portable skills and their licence notices.
-- `agent-modes` -- optional mode defaults, user-supplied and not tracked.
-- `agent-state` -- runtime mode state, created on demand and not tracked.
-- `agent-hooks` -- shared safety hooks.
+- `agents/guidance` -- workflow rules.
+- `agents/styles` -- lofi and language-specific style guides.
+- `agents/skills` -- portable skills and their licence notices.
+- `agents/state` -- runtime mode state, created on demand and not tracked.
+- `agents/hooks` -- shared safety hooks.
+- `~/.config/agent-modes` -- optional mode defaults, user-supplied and not tracked.
 
-claude, codex, copilot, and kimi skill paths are symlinks to `agent-skills`;
+the `compat` package keeps the old `~/.config/agent-{guidance,hooks,skills,styles}`
+paths as links into `~/.config/agents/`, and `make stow` moves an old
+`~/.config/agent-state` dir into `~/.config/agents/state`, leaving a link behind.
+
+claude, codex, copilot, hax, kimi and pi skill paths are symlinks to `agents/skills`;
 opencode reads the same canonical caveman skill directly. status lines, hook
 definitions, and plugin implementations remain harness-specific.
 
 the `kimi-code` package ports claude's status line through a thin JSON adapter.
 model, context, git and unfence badges are symlinks to claude's implementations.
 native SessionStart and UserPromptSubmit hooks inject caveman and lofi context
-and track their shared `agent-state`; native skill links expose every canonical
+and track their shared `agents/state`; native skill links expose every canonical
 shared skill. PreToolUse hooks send Bash, Write and Edit through the shared
 safety adapter, returning denials on stderr with exit 2 and hints as plain text.
 `~/.kimi-code/tui.toml` enables the dispatcher through `[status_line].command`.
@@ -92,11 +98,11 @@ without it opencode falls back to reading `~/.claude/CLAUDE.md`, a
 migration-compat path that `OPENCODE_DISABLE_CLAUDE_CODE` switches off.
 
 safety policies use a harness-neutral request/verdict contract through
-`~/.config/agent-hooks/evaluate.sh`. each harness adapter normalizes its native
+`~/.config/agents/hooks/evaluate.sh`. each harness adapter normalizes its native
 tool payload, invokes the evaluator, then translates a denial into that
 harness's blocking mechanism. claude, codex, and kimi share one bash adapter,
-`agent-hooks/adapter.sh`, and the policies, git hooks and unfence badge share
-their helpers through `agent-hooks/lib.sh`, which every caller loads
+`agents/hooks/adapter.sh`, and the policies, git hooks and unfence badge share
+their helpers through `agents/hooks/lib.sh`, which every caller loads
 fail-closed. shared policies take no harness payload fields and make no
 harness-specific exit-code assumptions; harness names appear in them only as
 data -- the config paths `protect-hooks.sh` guards and the session markers the

@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
-# tests for stow/common/kimi-code/.kimi-code/statusline.sh and Kimi-only badges
+# tests for stow/agents/kimi-code/.kimi-code/statusline.sh and Kimi-only badges
 
 setup() {
     REPO="$BATS_TEST_DIRNAME/../.."
-    PACKAGE="$REPO/stow/common/kimi-code/.kimi-code"
+    PACKAGE="$REPO/stow/agents/kimi-code/.kimi-code"
     DISPATCHER="$PACKAGE/statusline.sh"
     export KIMI_CODE_HOME="$BATS_TEST_TMPDIR/kimi"
     export AGENT_STATE_DIR="$BATS_TEST_TMPDIR/agent-state"
@@ -76,7 +76,7 @@ write_caveman() {
 }
 
 @test "lofi follows Kimi hook wiring and the shared off marker" {
-    write_config 'command = "cat ~/.config/agent-styles/lofi.md"'
+    write_config 'command = "cat ~/.config/agents/styles/lofi.md"'
     run render "$PAYLOAD"
     [[ "$(printf '%s' "$output" | strip_ansi)" == *"[L]"* ]] || return 1
 

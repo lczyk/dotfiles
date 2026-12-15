@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
-# tests for stow/common/claude/.claude/statusline.d/10-caveman.sh
+# tests for stow/agents/claude/.claude/statusline.d/10-caveman.sh
 
 setup() {
-    BADGE="$BATS_TEST_DIRNAME/../../stow/common/claude/.claude/statusline.d/10-caveman.sh"
+    BADGE="$BATS_TEST_DIRNAME/../../stow/agents/claude/.claude/statusline.d/10-caveman.sh"
     export CLAUDE_CONFIG_DIR="$BATS_TEST_TMPDIR/claude"
     export AGENT_STATE_DIR="$BATS_TEST_TMPDIR/agent-state"
     mkdir -p "$CLAUDE_CONFIG_DIR"

@@ -1,11 +1,11 @@
 #!/usr/bin/env bats
-# tests for stow/common/claude/.claude/hooks/caveman-{mode-tracker,activate}.js
+# tests for stow/agents/claude/.claude/hooks/caveman-{mode-tracker,activate}.js
 # the tracker reads UserPromptSubmit payloads and toggles the shared mode flag;
 # the activation hook seeds it at SessionStart without clobbering a mid-session
 # choice when claude code re-fires on resume / clear / compaction.
 
 setup() {
-    HOOKS="$BATS_TEST_DIRNAME/../../stow/common/claude/.claude/hooks"
+    HOOKS="$BATS_TEST_DIRNAME/../../stow/agents/claude/.claude/hooks"
     TRACKER="$HOOKS/caveman-mode-tracker.js"
     ACTIVATE="$HOOKS/caveman-activate.js"
 

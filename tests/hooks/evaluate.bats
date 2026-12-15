@@ -2,7 +2,7 @@
 # contract tests for the harness-neutral safety evaluator.
 
 setup() {
-    EVALUATOR="$BATS_TEST_DIRNAME/../../stow/common/agent-hooks/.config/agent-hooks/evaluate.sh"
+    EVALUATOR="$BATS_TEST_DIRNAME/../../stow/agents/hooks/.config/agents/hooks/evaluate.sh"
     # the suite runs from inside an agent session, whose capabilities would
     # lift the fences the policies are asked about here.
     unset AGENT_UNFENCE

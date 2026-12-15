@@ -7,14 +7,14 @@ setup() {
     REPO="$BATS_TEST_DIRNAME/../.."
     CONFIG_HOME="$BATS_TEST_TMPDIR/config"
     STATE_DIR="$BATS_TEST_TMPDIR/state"
-    EVALUATOR="$REPO/stow/common/agent-hooks/.config/agent-hooks/evaluate.sh"
-    SAFETY="$REPO/stow/common/copilot/.copilot/hooks/pre-tool-use.js"
-    CONTEXT="$REPO/stow/common/copilot/.copilot/hooks/context.js"
+    EVALUATOR="$REPO/stow/agents/hooks/.config/agents/hooks/evaluate.sh"
+    SAFETY="$REPO/stow/agents/copilot/.copilot/hooks/pre-tool-use.js"
+    CONTEXT="$REPO/stow/agents/copilot/.copilot/hooks/context.js"
 
-    mkdir -p "$CONFIG_HOME" "$STATE_DIR"
-    ln -s "$REPO/stow/common/agent-hooks/.config/agent-hooks" "$CONFIG_HOME/agent-hooks"
-    ln -s "$REPO/stow/common/agent-skills/.config/agent-skills" "$CONFIG_HOME/agent-skills"
-    ln -s "$REPO/stow/common/agent-styles/.config/agent-styles" "$CONFIG_HOME/agent-styles"
+    mkdir -p "$CONFIG_HOME/agents" "$STATE_DIR"
+    ln -s "$REPO/stow/agents/hooks/.config/agents/hooks" "$CONFIG_HOME/agents/hooks"
+    ln -s "$REPO/stow/agents/skills/.config/agents/skills" "$CONFIG_HOME/agents/skills"
+    ln -s "$REPO/stow/agents/styles/.config/agents/styles" "$CONFIG_HOME/agents/styles"
 }
 
 fire_tool() {
@@ -79,7 +79,7 @@ fire_raw_tool() {
     [ "$status" -eq 0 ]
     [ "$(printf '%s' "$output" | jq -r '.permissionDecision')" = "deny" ]
 
-    run fire_raw_tool apply_patch "*** Begin Patch"$'\n'"*** Update File: /tmp/ai/note.md"$'\n'"+x"$'\n'"*** Delete File: $HOME/.config/agent-hooks/evaluate.sh"$'\n'"*** End Patch"
+    run fire_raw_tool apply_patch "*** Begin Patch"$'\n'"*** Update File: /tmp/ai/note.md"$'\n'"+x"$'\n'"*** Delete File: $HOME/.config/agents/hooks/evaluate.sh"$'\n'"*** End Patch"
     [ "$status" -eq 0 ]
     [ "$(printf '%s' "$output" | jq -r '.permissionDecision')" = "deny" ]
 
@@ -174,7 +174,7 @@ fire_raw_tool() {
 }
 
 @test "Copilot adapter catches quoted and copy protected patches" {
-    for patch in $'diff --git a/keep.md b/keep.md\n--- a/keep.md\n+++ b/keep.md\n@@ -1 +1 @@\n-a\n+b\ndiff --git "a/.claude/settings.json" "b/x"\nsimilarity index 100%\nrename from ".claude/settings.json"\nrename to x' $'diff --git a/keep.md b/keep.md\n--- a/keep.md\n+++ b/keep.md\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/x b/stow/common/claude/.claude/hooks/evil.sh\nsimilarity index 100%\ncopy from x\ncopy to stow/common/claude/.claude/hooks/evil.sh'; do
+    for patch in $'diff --git a/keep.md b/keep.md\n--- a/keep.md\n+++ b/keep.md\n@@ -1 +1 @@\n-a\n+b\ndiff --git "a/.claude/settings.json" "b/x"\nsimilarity index 100%\nrename from ".claude/settings.json"\nrename to x' $'diff --git a/keep.md b/keep.md\n--- a/keep.md\n+++ b/keep.md\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/x b/stow/agents/claude/.claude/hooks/evil.sh\nsimilarity index 100%\ncopy from x\ncopy to stow/agents/claude/.claude/hooks/evil.sh'; do
         run fire_raw_tool apply_patch "$patch"
         [ "$status" -eq 0 ]
         [ "$(printf '%s' "$output" | jq -r '.permissionDecision')" = "deny" ] || { echo "not denied"; false; }

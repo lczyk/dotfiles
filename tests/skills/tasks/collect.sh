@@ -12,7 +12,7 @@ _copy_dir() {
 }
 
 _copy_dir .pats-canary canary
-_copy_dir .config/agent-state agent-state
+_copy_dir .config/agents/state agent-state
 
 _git log --format='%H%n%B%n--' >"${PATS_OUTPUT_DIR}/git-log.txt"
 _git status --porcelain >"${PATS_OUTPUT_DIR}/git-status.txt"

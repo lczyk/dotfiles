@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
-# tests for stow/common/claude/.claude/statusline.sh
+# tests for stow/agents/claude/.claude/statusline.sh
 # isolates a fake $CLAUDE_CONFIG_DIR per test so we control which badge scripts run.
 
 setup() {
     REPO="$BATS_TEST_DIRNAME/../.."
-    DISPATCHER="$REPO/stow/common/claude/.claude/statusline.sh"
+    DISPATCHER="$REPO/stow/agents/claude/.claude/statusline.sh"
     export CLAUDE_CONFIG_DIR="$BATS_TEST_TMPDIR/claude"
     mkdir -p "$CLAUDE_CONFIG_DIR/statusline.d"
     BD="$CLAUDE_CONFIG_DIR/statusline.d"

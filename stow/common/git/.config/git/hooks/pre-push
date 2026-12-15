@@ -10,16 +10,16 @@
 #
 # the agent rules are drawn twice, on purpose: this hook judges the refs a
 # push really sends, whatever alias or script sent them; the push section of
-# agent-hooks/block-dangerous.sh judges the command text, the only place a
+# agents/hooks/block-dangerous.sh judges the command text, the only place a
 # --no-verify (which skips this hook), a url target or a -c one-shot shows.
 # a change to one belongs in the other.
 
 # the agent / capability helpers live with the agent policies.
-_lib="$(dirname "$(readlink -f "$0")")/../../../../agent-hooks/.config/agent-hooks/lib.sh"
-[ -r "$_lib" ] || _lib="$HOME/.config/agent-hooks/lib.sh"
-# shellcheck source-path=SCRIPTDIR source=../../../../agent-hooks/.config/agent-hooks/lib.sh
+_lib="$(dirname "$(readlink -f "$0")")/../../../../../agents/hooks/.config/agents/hooks/lib.sh"
+[ -r "$_lib" ] || _lib="$HOME/.config/agents/hooks/lib.sh"
+# shellcheck source-path=SCRIPTDIR source=../../../../../agents/hooks/.config/agents/hooks/lib.sh
 . "$_lib" 2>/dev/null ||
-    { echo "rejected: agent-hooks lib.sh not found (stow agent-hooks)" >&2; exit 1; }
+    { echo "rejected: agents/hooks lib.sh not found (stow agents/hooks)" >&2; exit 1; }
 
 AGENT=0
 if is_agent; then

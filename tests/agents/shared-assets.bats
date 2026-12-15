@@ -8,36 +8,36 @@ setup() {
 
 @test "canonical shared agent sources exist" {
     for path in \
-        "$REPO/stow/common/agent-guidance/.config/agent-guidance/workflow.md" \
-        "$REPO/stow/common/agent-styles/.config/agent-styles/lofi.md" \
-        "$REPO/stow/common/agent-skills/.config/agent-skills/caveman/SKILL.md"; do
+        "$REPO/stow/agents/guidance/.config/agents/guidance/workflow.md" \
+        "$REPO/stow/agents/styles/.config/agents/styles/lofi.md" \
+        "$REPO/stow/agents/skills/.config/agents/skills/caveman/SKILL.md"; do
         [ -f "$path" ]
     done
 }
 
 @test "instruction and skill shims point at canonical shared sources" {
-    [ "$(readlink "$REPO/stow/common/claude/.claude/CLAUDE.md")" = "../../agent-guidance/.config/agent-guidance/workflow.md" ]
-    [ "$(readlink "$REPO/stow/common/copilot/.copilot/copilot-instructions.md")" = "../../agent-guidance/.config/agent-guidance/workflow.md" ]
-    [ "$(readlink "$REPO/stow/common/opencode/.config/opencode/AGENTS.md")" = "../../../agent-guidance/.config/agent-guidance/workflow.md" ]
-    [ "$(readlink "$REPO/stow/common/kimi-code/.kimi-code/AGENTS.md")" = "../../agent-guidance/.config/agent-guidance/workflow.md" ]
+    [ "$(readlink "$REPO/stow/agents/claude/.claude/CLAUDE.md")" = "../../guidance/.config/agents/guidance/workflow.md" ]
+    [ "$(readlink "$REPO/stow/agents/copilot/.copilot/copilot-instructions.md")" = "../../guidance/.config/agents/guidance/workflow.md" ]
+    [ "$(readlink "$REPO/stow/agents/opencode/.config/opencode/AGENTS.md")" = "../../../guidance/.config/agents/guidance/workflow.md" ]
+    [ "$(readlink "$REPO/stow/agents/kimi-code/.kimi-code/AGENTS.md")" = "../../guidance/.config/agents/guidance/workflow.md" ]
 
     for harness in claude codex copilot; do
         for skill in caveman caveman-commit grill-me lofi to-issue fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests; do
-            [ "$(readlink "$REPO/stow/common/$harness/.${harness}/skills/$skill")" = "../../../agent-skills/.config/agent-skills/$skill" ]
+            [ "$(readlink "$REPO/stow/agents/$harness/.${harness}/skills/$skill")" = "../../../skills/.config/agents/skills/$skill" ]
         done
     done
-    [ "$(readlink "$REPO/stow/common/claude/.claude/skills/to-pr")" = "../../../agent-skills/.config/agent-skills/to-pr" ]
+    [ "$(readlink "$REPO/stow/agents/claude/.claude/skills/to-pr")" = "../../../skills/.config/agents/skills/to-pr" ]
 
     for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests; do
-        [ "$(readlink "$REPO/stow/common/kimi-code/.kimi-code/skills/$skill")" = "../../../agent-skills/.config/agent-skills/$skill" ]
+        [ "$(readlink "$REPO/stow/agents/kimi-code/.kimi-code/skills/$skill")" = "../../../skills/.config/agents/skills/$skill" ]
     done
 
     for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests; do
-        [ "$(readlink "$REPO/stow/common/hax/.config/hax/skills/$skill")" = "../../../../agent-skills/.config/agent-skills/$skill" ]
+        [ "$(readlink "$REPO/stow/agents/hax/.config/hax/skills/$skill")" = "../../../../skills/.config/agents/skills/$skill" ]
     done
 
     for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests; do
-        [ "$(readlink "$REPO/stow/common/pi/.pi/agent/skills/$skill")" = "../../../../agent-skills/.config/agent-skills/$skill" ]
+        [ "$(readlink "$REPO/stow/agents/pi/.pi/agent/skills/$skill")" = "../../../../skills/.config/agents/skills/$skill" ]
     done
 }
 
@@ -48,7 +48,7 @@ setup() {
 
     for path in \
         "$TARGET/.claude/CLAUDE.md" \
-        "$TARGET/.config/agent-styles/lofi.md" \
+        "$TARGET/.config/agents/styles/lofi.md" \
         "$TARGET/.claude/skills/caveman/SKILL.md" \
         "$TARGET/.codex/skills/caveman/SKILL.md" \
         "$TARGET/.copilot/copilot-instructions.md" \
@@ -81,50 +81,50 @@ setup() {
 }
 
 @test "adapters use shared sources and state" {
-    run rg -F '$HOME/.config/agent-guidance/workflow.md' "$REPO/stow/common/codex/.codex/hooks.json"
+    run rg -F '$HOME/.config/agents/guidance/workflow.md' "$REPO/stow/agents/codex/.codex/hooks.json"
     [ "$status" -eq 0 ]
 
-    run rg -F 'agent-styles/lofi' \
-        "$REPO/stow/common/claude/.claude/settings.json" \
-        "$REPO/stow/common/codex/.codex/hooks.json" \
-        "$REPO/stow/common/copilot/.copilot/hooks/context.js"
+    run rg -F 'agents/styles/lofi' \
+        "$REPO/stow/agents/claude/.claude/settings.json" \
+        "$REPO/stow/agents/codex/.codex/hooks.json" \
+        "$REPO/stow/agents/copilot/.copilot/hooks/context.js"
     [ "$status" -eq 0 ]
 
     run rg -F 'AGENT_STATE_DIR' \
-        "$REPO/stow/common/agent-skills/.config/agent-skills/lofi/SKILL.md" \
-        "$REPO/stow/common/claude/.claude/settings.json" \
-        "$REPO/stow/common/claude/.claude/hooks" \
-        "$REPO/stow/common/claude/.claude/statusline.d" \
-        "$REPO/stow/common/codex/.codex/hooks.json" \
-        "$REPO/stow/common/copilot/.copilot/hooks" \
-        "$REPO/stow/common/kimi-code/.kimi-code/config.toml" \
-        "$REPO/stow/common/opencode/.config/opencode/plugin/caveman.ts"
+        "$REPO/stow/agents/skills/.config/agents/skills/lofi/SKILL.md" \
+        "$REPO/stow/agents/claude/.claude/settings.json" \
+        "$REPO/stow/agents/claude/.claude/hooks" \
+        "$REPO/stow/agents/claude/.claude/statusline.d" \
+        "$REPO/stow/agents/codex/.codex/hooks.json" \
+        "$REPO/stow/agents/copilot/.copilot/hooks" \
+        "$REPO/stow/agents/kimi-code/.kimi-code/config.toml" \
+        "$REPO/stow/agents/opencode/.config/opencode/plugin/caveman.ts"
     [ "$status" -eq 0 ]
 
     # claude, codex and kimi hand off to the shared adapter; it, copilot and
     # opencode reach the shared evaluator.
-    for adapter in "$REPO/stow/common/claude/.claude/hooks/safety-adapter.sh" \
-        "$REPO/stow/common/codex/.codex/hooks/safety-adapter.sh" \
-        "$REPO/stow/common/kimi-code/.kimi-code/hooks/safety-adapter.sh"; do
-        run rg -F 'agent-hooks/.config/agent-hooks/adapter.sh' "$adapter"
+    for adapter in "$REPO/stow/agents/claude/.claude/hooks/safety-adapter.sh" \
+        "$REPO/stow/agents/codex/.codex/hooks/safety-adapter.sh" \
+        "$REPO/stow/agents/kimi-code/.kimi-code/hooks/safety-adapter.sh"; do
+        run rg -F 'hooks/.config/agents/hooks/adapter.sh' "$adapter"
         [ "$status" -eq 0 ] || { echo "no shared adapter: $adapter"; false; }
     done
-    run rg -F 'evaluate.sh' "$REPO/stow/common/agent-hooks/.config/agent-hooks/adapter.sh"
+    run rg -F 'evaluate.sh' "$REPO/stow/agents/hooks/.config/agents/hooks/adapter.sh"
     [ "$status" -eq 0 ]
-    run rg -F "'agent-hooks', '.config', 'agent-hooks', 'evaluate.sh'" "$REPO/stow/common/copilot/.copilot/hooks/pre-tool-use.js"
+    run rg -F "'hooks', '.config', 'agents', 'hooks', 'evaluate.sh'" "$REPO/stow/agents/copilot/.copilot/hooks/pre-tool-use.js"
     [ "$status" -eq 0 ]
-    run rg -F '"agent-hooks", "evaluate.sh"' "$REPO/stow/common/opencode/.config/opencode/plugin/safety.ts"
+    run rg -F '"agents", "hooks", "evaluate.sh"' "$REPO/stow/agents/opencode/.config/opencode/plugin/safety.ts"
     [ "$status" -eq 0 ]
 
     run rg -F '.claude' \
-        "$REPO/stow/common/copilot/.copilot/hooks" \
-        "$REPO/stow/common/opencode/.config/opencode/plugin/caveman.ts"
+        "$REPO/stow/agents/copilot/.copilot/hooks" \
+        "$REPO/stow/agents/opencode/.config/opencode/plugin/caveman.ts"
     [ "$status" -eq 1 ]
 }
 
 @test "copilot configuration uses native user-level contracts" {
-    hooks="$REPO/stow/common/copilot/.copilot/hooks/agent-hooks.json"
-    settings="$REPO/stow/common/copilot/.copilot/settings.json"
+    hooks="$REPO/stow/agents/copilot/.copilot/hooks/agent-hooks.json"
+    settings="$REPO/stow/agents/copilot/.copilot/settings.json"
 
     run jq -e '
         .version == 1 and
@@ -165,7 +165,7 @@ setup() {
         console.log(caveman.getDefaultMode());
         console.log(caveman.getStatePath());
     ' \
-        "$REPO/stow/common/claude/.claude/hooks/caveman-config.js"
+        "$REPO/stow/agents/claude/.claude/hooks/caveman-config.js"
     [ "$status" -eq 0 ]
     [ "$output" = $'lite\n'"$state_dir"'/caveman-active' ]
 }

@@ -11,13 +11,13 @@ settings.local.json
 # agent cruft out of every other repo. here the claude config *is* the payload,
 # so re-include the stow package. the settings.local.json rule above still hides
 # the machine-local override inside it.
-!stow/common/claude/.claude/
+!stow/agents/claude/.claude/
 
 # codex runtime state is globally ignored; this package contains the tracked
 # instruction, hook, and filtered config payload.
-!stow/common/codex/.codex/
+!stow/agents/codex/.codex/
 
 # copilot runtime state is globally ignored; this package contains only the
 # tracked instruction, skill, hook, and user-settings payload.
-!stow/common/copilot/.copilot/
-stow/common/copilot/.copilot/settings.json.lock
+!stow/agents/copilot/.copilot/
+stow/agents/copilot/.copilot/settings.json.lock

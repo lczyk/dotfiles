@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
-# tests for stow/common/claude/.claude/statusline-colour.sh
+# tests for stow/agents/claude/.claude/statusline-colour.sh
 
 setup() {
-    LIB="$BATS_TEST_DIRNAME/../../stow/common/claude/.claude/statusline-colour.sh"
-    BADGE_DIR="$BATS_TEST_DIRNAME/../../stow/common/claude/.claude/statusline.d"
+    LIB="$BATS_TEST_DIRNAME/../../stow/agents/claude/.claude/statusline-colour.sh"
+    BADGE_DIR="$BATS_TEST_DIRNAME/../../stow/agents/claude/.claude/statusline.d"
 }
 
 @test "paints with a bare sgr colour code" {

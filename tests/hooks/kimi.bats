@@ -3,17 +3,17 @@
 
 setup() {
     REPO="$BATS_TEST_DIRNAME/../.."
-    HOOKS="$REPO/stow/common/kimi-code/.kimi-code/hooks"
+    HOOKS="$REPO/stow/agents/kimi-code/.kimi-code/hooks"
     ACTIVATE="$HOOKS/caveman-activate.js"
     TRACKER="$HOOKS/caveman-mode-tracker.js"
-    CONFIG="$REPO/stow/common/kimi-code/.kimi-code/config.toml"
+    CONFIG="$REPO/stow/agents/kimi-code/.kimi-code/config.toml"
 
     export AGENT_STATE_DIR="$BATS_TEST_TMPDIR/state"
     export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config"
     unset CAVEMAN_DEFAULT_MODE
-    mkdir -p "$AGENT_STATE_DIR" "$XDG_CONFIG_HOME"
-    ln -s "$REPO/stow/common/agent-skills/.config/agent-skills" "$XDG_CONFIG_HOME/agent-skills"
-    ln -s "$REPO/stow/common/agent-styles/.config/agent-styles" "$XDG_CONFIG_HOME/agent-styles"
+    mkdir -p "$AGENT_STATE_DIR" "$XDG_CONFIG_HOME/agents"
+    ln -s "$REPO/stow/agents/skills/.config/agents/skills" "$XDG_CONFIG_HOME/agents/skills"
+    ln -s "$REPO/stow/agents/styles/.config/agents/styles" "$XDG_CONFIG_HOME/agents/styles"
     FLAG="$AGENT_STATE_DIR/caveman-active"
 }
 
@@ -150,11 +150,11 @@ assert "safety-adapter.sh\" shell" in hooks[0]["command"]
 assert hooks[1]["matcher"] == "Write|Edit"
 assert "safety-adapter.sh\" write" in hooks[1]["command"]
 assert "caveman-activate.js" in hooks[2]["command"]
-assert "agent-styles/lofi.md" in hooks[3]["command"]
-assert "agent-hooks/session-capabilities.sh" in hooks[4]["command"]
+assert "agents/styles/lofi.md" in hooks[3]["command"]
+assert "agents/hooks/session-capabilities.sh" in hooks[4]["command"]
 assert "caveman-mode-tracker.js" in hooks[5]["command"]
-assert "agent-styles/lofi-reminder.md" in hooks[6]["command"]
-state = "${AGENT_STATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-state}"
+assert "agents/styles/lofi-reminder.md" in hooks[6]["command"]
+state = "${AGENT_STATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agents/state}"
 assert state in hooks[3]["command"]
 assert state in hooks[6]["command"]
 PY

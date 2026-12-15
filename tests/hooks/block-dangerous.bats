@@ -1,12 +1,12 @@
 #!/usr/bin/env bats
-# tests for stow/common/agent-hooks/.config/agent-hooks/block-dangerous.sh
+# tests for stow/agents/hooks/.config/agents/hooks/block-dangerous.sh
 # the policy reads a harness-neutral shell request and exits 2 to deny.
 
 setup() {
     # the suite must not inherit a capability from the session that launched
     # it -- every case sets what it needs
     unset AGENT_UNFENCE
-    HOOK="$BATS_TEST_DIRNAME/../../stow/common/agent-hooks/.config/agent-hooks/block-dangerous.sh"
+    HOOK="$BATS_TEST_DIRNAME/../../stow/agents/hooks/.config/agents/hooks/block-dangerous.sh"
 }
 
 # pipe a neutral shell request with the given command.

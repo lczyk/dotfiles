@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
-# tests for stow/common/agent-hooks/.config/agent-hooks/enforce-tmp-ai.sh
+# tests for stow/agents/hooks/.config/agents/hooks/enforce-tmp-ai.sh
 # the policy reads harness-neutral shell/write requests and exits 2 to deny
 # writes to /tmp outside /tmp/ai/.
 
 setup() {
-    HOOK="$BATS_TEST_DIRNAME/../../stow/common/agent-hooks/.config/agent-hooks/enforce-tmp-ai.sh"
+    HOOK="$BATS_TEST_DIRNAME/../../stow/agents/hooks/.config/agents/hooks/enforce-tmp-ai.sh"
 }
 
 # fire a neutral shell request.

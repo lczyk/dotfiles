@@ -1,0 +1,107 @@
+{
+  "agentPushNotifEnabled": true,
+  "enabledPlugins": {
+    "chrome-devtools-mcp@claude-plugins-official": true,
+    "clangd-lsp@claude-plugins-official": true,
+    "gopls-lsp@claude-plugins-official": true,
+    "ralph-loop@claude-plugins-official": true,
+    "rust-analyzer-lsp@claude-plugins-official": true
+  },
+  "env": {
+    "AGENT_SESSION": "1",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "haiku",
+    "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"
+  },
+  "extraKnownMarketplaces": {
+    "context-mode": {
+      "source": {
+        "repo": "mksglu/context-mode",
+        "source": "github"
+      }
+    }
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "bash \"$HOME/.claude/hooks/safety-adapter.sh\" shell",
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      },
+      {
+        "hooks": [
+          {
+            "command": "bash \"$HOME/.claude/hooks/safety-adapter.sh\" write",
+            "type": "command"
+          }
+        ],
+        "matcher": "Write|Edit|NotebookEdit"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "node \"$HOME/.claude/hooks/caveman-activate.js\"",
+            "statusMessage": "Loading caveman mode...",
+            "timeout": 5,
+            "type": "command"
+          },
+          {
+            "command": "[ -f \"${AGENT_STATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agents/state}/lofi-off\" ] || cat \"$HOME/.config/agents/styles/lofi.md\"",
+            "statusMessage": "Loading lofi style...",
+            "timeout": 5,
+            "type": "command"
+          },
+          {
+            "command": "cat \"$HOME/.claude/subagent-policy.md\"",
+            "statusMessage": "Loading subagent model policy...",
+            "timeout": 5,
+            "type": "command"
+          },
+          {
+            "command": "bash \"$HOME/.config/agents/hooks/session-capabilities.sh\"",
+            "statusMessage": "Loading session capabilities...",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "command": "node \"$HOME/.claude/hooks/caveman-mode-tracker.js\"",
+            "statusMessage": "Tracking caveman mode...",
+            "timeout": 5,
+            "type": "command"
+          },
+          {
+            "command": "[ -f \"${AGENT_STATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agents/state}/lofi-off\" ] || cat \"$HOME/.config/agents/styles/lofi-reminder.md\"",
+            "statusMessage": "lofi style reminder...",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  },
+  "modelSettings": {
+    "claude-haiku-5-5": {
+      "effortLevel": "medium",
+      "maxEffortLevel": "medium"
+    }
+  },
+  "respondToBashCommands": false,
+  "showThinkingSummaries": true,
+  "skipDangerousModePermissionPrompt": true,
+  "statusLine": {
+    "command": "bash \"$HOME/.claude/statusline.sh\"",
+    "type": "command"
+  },
+  "switchModelsOnFlag": true
+}

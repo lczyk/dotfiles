@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
-# tests for stow/common/claude/.claude/statusline.d/14-unfence.sh
+# tests for stow/agents/claude/.claude/statusline.d/14-unfence.sh
 
 setup() {
     unset AGENT_UNFENCE
-    BADGE="$BATS_TEST_DIRNAME/../../stow/common/claude/.claude/statusline.d/14-unfence.sh"
+    BADGE="$BATS_TEST_DIRNAME/../../stow/agents/claude/.claude/statusline.d/14-unfence.sh"
 }
 
 strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }

@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
-# tests for stow/common/agent-hooks/.config/agent-hooks/session-capabilities.sh
+# tests for stow/agents/hooks/.config/agents/hooks/session-capabilities.sh
 # the session-start line that tells an agent which capabilities it carries.
 
 setup() {
     unset AGENT_UNFENCE
-    HOOK="$BATS_TEST_DIRNAME/../../stow/common/agent-hooks/.config/agent-hooks/session-capabilities.sh"
+    HOOK="$BATS_TEST_DIRNAME/../../stow/agents/hooks/.config/agents/hooks/session-capabilities.sh"
 }
 
 @test "no capability says none and who can grant one" {

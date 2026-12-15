@@ -1,22 +1,22 @@
 #!/usr/bin/env bats
-# drift guards for stow/common/agent-hooks/.config/agent-hooks/lib.sh: one
+# drift guards for stow/agents/hooks/.config/agents/hooks/lib.sh: one
 # definition of each shared helper, the badge reading AGENT_UNFENCE the way
 # the fences do, and every user of the lib failing closed without it.
 
 setup() {
     unset AGENT_UNFENCE
     REPO=$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)
-    AH="$REPO/stow/common/agent-hooks/.config/agent-hooks"
+    AH="$REPO/stow/agents/hooks/.config/agents/hooks"
     GH="$REPO/stow/common/git/.config/git/hooks"
-    BADGE="$REPO/stow/common/claude/.claude/statusline.d/14-unfence.sh"
+    BADGE="$REPO/stow/agents/claude/.claude/statusline.d/14-unfence.sh"
 }
 
 strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
 
 @test "only lib.sh defines the shared helpers" {
     run grep -lE '^(function )?(_fold|_segments|_unfenced|_unfence_tokens|is_agent) ?\(\)' \
-        "$AH"/*.sh "$GH"/* "$REPO"/stow/common/claude/.claude/hooks/*.sh \
-        "$REPO"/stow/common/codex/.codex/hooks/*.sh "$REPO"/stow/common/claude/.claude/statusline.d/*.sh
+        "$AH"/*.sh "$GH"/* "$REPO"/stow/agents/claude/.claude/hooks/*.sh \
+        "$REPO"/stow/agents/codex/.codex/hooks/*.sh "$REPO"/stow/agents/claude/.claude/statusline.d/*.sh
     [ "$output" = "$AH/lib.sh" ]
 }
 
@@ -62,7 +62,7 @@ strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
 
 @test "an adapter without the shared adapter denies" {
     mkdir -p "$BATS_TEST_TMPDIR/hooks"
-    for adapter in "$REPO/stow/common/claude/.claude/hooks/safety-adapter.sh" "$REPO/stow/common/codex/.codex/hooks/safety-adapter.sh"; do
+    for adapter in "$REPO/stow/agents/claude/.claude/hooks/safety-adapter.sh" "$REPO/stow/agents/codex/.codex/hooks/safety-adapter.sh"; do
         cp "$adapter" "$BATS_TEST_TMPDIR/hooks/safety-adapter.sh"
         HOME="$BATS_TEST_TMPDIR" run bash "$BATS_TEST_TMPDIR/hooks/safety-adapter.sh" shell <<<'{"tool_input":{"command":"ls"}}'
         [ "$status" -eq 2 ]
@@ -73,7 +73,7 @@ strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
 @test "the badge says it cannot tell when the lib is missing" {
     mkdir -p "$BATS_TEST_TMPDIR/statusline.d"
     cp "$BADGE" "$BATS_TEST_TMPDIR/statusline.d/"
-    cp "$REPO/stow/common/claude/.claude/statusline-colour.sh" "$BATS_TEST_TMPDIR/"
+    cp "$REPO/stow/agents/claude/.claude/statusline-colour.sh" "$BATS_TEST_TMPDIR/"
     HOME="$BATS_TEST_TMPDIR" run bash "$BATS_TEST_TMPDIR/statusline.d/14-unfence.sh" </dev/null
     [ "$(printf '%s' "$output" | strip_ansi)" = "[U:?]" ]
 }

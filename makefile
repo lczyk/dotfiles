@@ -1,9 +1,9 @@
 .SUFFIXES:
 
 CARGO_BINS := peek time_fuzzer funnel mosaic
-CLAUDE_SETTINGS := stow/common/claude/.claude/settings.json
-CODEX_CONFIG    := stow/common/codex/.codex/config.toml
-COPILOT_SETTINGS := stow/common/copilot/.copilot/settings.json
+CLAUDE_SETTINGS := stow/agents/claude/.claude/settings.json
+CODEX_CONFIG    := stow/agents/codex/.codex/config.toml
+COPILOT_SETTINGS := stow/agents/copilot/.copilot/settings.json
 NORMALIZE_FILES := $(CLAUDE_SETTINGS) $(CODEX_CONFIG) $(COPILOT_SETTINGS)
 
 # profile detection: mac (Darwin) / armstrong (headless) / x1 (Linux). override via `PROFILE=...`.
@@ -18,11 +18,15 @@ endif
 
 STOW_TARGET    ?= $(HOME)
 STOW_COMMON    := stow/common
+STOW_AGENTS    := stow/agents
 STOW_PROFILE   := stow/$(PROFILE)
 # copilot writes its lock beside the real settings.json, i.e. inside the package.
 STOW_IGNORE    := --ignore='settings\.json\.lock'
 
 COMMON_DIRS  := $(shell find $(STOW_COMMON) -mindepth 1 -maxdepth 1 -type d | sed 's|^$(STOW_COMMON)/||' | sort)
+AGENTS_DIRS  := $(shell find $(STOW_AGENTS) -mindepth 1 -maxdepth 1 -type d | sed 's|^$(STOW_AGENTS)/||' | sort)
+AGENT_STATE_OLD := $(STOW_TARGET)/.config/agent-state
+AGENT_STATE     := $(STOW_TARGET)/.config/agents/state
 PROFILE_DIRS := $(shell [ -d $(STOW_PROFILE) ] && find $(STOW_PROFILE) -mindepth 1 -maxdepth 1 -type d | sed 's|^$(STOW_PROFILE)/||' | sort)
 
 help:  ## Show this help
@@ -45,10 +49,21 @@ install: build  ## Symlink rust binaries into ~/.local/bin
 	done
 
 .PHONY: stow
-stow:  ## Stow common + $(PROFILE) packages into $$HOME
+stow:  ## Stow common + agents + $(PROFILE) packages into $$HOME
 	@for d in $(COMMON_DIRS); do \
 		stow --restow --no-folding $(STOW_IGNORE) --dir=$(STOW_COMMON) --target=$(STOW_TARGET) "$$d" && echo "Stowed common/$$d" || echo "Failed common/$$d"; \
 	done
+	@for d in $(AGENTS_DIRS); do \
+		stow --restow --no-folding $(STOW_IGNORE) --dir=$(STOW_AGENTS) --target=$(STOW_TARGET) "$$d" && echo "Stowed agents/$$d" || echo "Failed agents/$$d"; \
+	done
+	@if [ -d "$(AGENT_STATE_OLD)" ] && [ ! -L "$(AGENT_STATE_OLD)" ]; then \
+		if [ -e "$(AGENT_STATE)" ]; then \
+			echo "Failed agents/state: both $(AGENT_STATE_OLD) and $(AGENT_STATE) exist, merge by hand"; \
+		else \
+			mkdir -p "$(dir $(AGENT_STATE))" && mv "$(AGENT_STATE_OLD)" "$(AGENT_STATE)" && echo "Migrated $(AGENT_STATE_OLD) -> $(AGENT_STATE)"; \
+		fi; \
+	fi
+	@[ -e "$(AGENT_STATE_OLD)" ] || [ -L "$(AGENT_STATE_OLD)" ] || { mkdir -p "$(AGENT_STATE)" && ln -s agents/state "$(AGENT_STATE_OLD)" && echo "Linked $(AGENT_STATE_OLD) -> agents/state"; }
 	@for d in $(PROFILE_DIRS); do \
 		stow --restow --dir=$(STOW_PROFILE) --target=$(STOW_TARGET) "$$d" && echo "Stowed $(PROFILE)/$$d" || echo "Failed $(PROFILE)/$$d"; \
 	done
@@ -58,6 +73,9 @@ unstow:  ## Unstow common + $(PROFILE) packages from $$HOME
 	@for d in $(PROFILE_DIRS); do \
 		stow --delete --dir=$(STOW_PROFILE) --target=$(STOW_TARGET) "$$d" && echo "Unstowed $(PROFILE)/$$d" || echo "Failed $(PROFILE)/$$d"; \
 	done
+	@for d in $(AGENTS_DIRS); do \
+		stow --delete --no-folding $(STOW_IGNORE) --dir=$(STOW_AGENTS) --target=$(STOW_TARGET) "$$d" && echo "Unstowed agents/$$d" || echo "Failed agents/$$d"; \
+	done
 	@for d in $(COMMON_DIRS); do \
 		stow --delete --no-folding $(STOW_IGNORE) --dir=$(STOW_COMMON) --target=$(STOW_TARGET) "$$d" && echo "Unstowed common/$$d" || echo "Failed common/$$d"; \
 	done
@@ -66,6 +84,8 @@ unstow:  ## Unstow common + $(PROFILE) packages from $$HOME
 list-stow:  ## List dotfile packages discovered for stow
 	@echo "common:"
 	@for d in $(COMMON_DIRS); do echo "  $$d"; done
+	@echo "agents:"
+	@for d in $(AGENTS_DIRS); do echo "  $$d"; done
 	@echo "$(PROFILE):"
 	@for d in $(PROFILE_DIRS); do echo "  $$d"; done
 
