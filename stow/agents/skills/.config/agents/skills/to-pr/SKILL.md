@@ -47,7 +47,7 @@ cross-cutting habits:
 - label unrelated adjacent changes (`driveby: ...`, or a `driveby fixes:` list after `---`).
 - mark wip / blocked PRs with an ascii banner (`!! WORK IN PROGRESS !!`) and state the blocker.
 - concrete signal over hype (before / after numbers, `p99 240ms -> 90ms`, ci run permalink + one-line summary, pasted terminal output when useful, `<!-- screenshot here -->` for visual changes).
-- inline credit (`ty @handle`), optional out-of-scope closer or direct reviewer q (`wdyt @person ??`), bold `**AI DISCLOSURE**: ...` for substantially ai-authored changes, bold labels (`**(this PR)**`, `**fixes**`) only where needed.
+- inline credit (`ty @handle`), optional out-of-scope closer or direct reviewer q (`wdyt @person ??`), bold labels (`**(this PR)**`, `**fixes**`) only where needed.
 - no tables, no `<details>`, no self-review checklists in freeform bodies (checkboxes only inside repo templates).
 - references: same-repo `#N`, cross-repo full `https://github.com/...` urls. `closes` / `fixes <ref>` rides the opening sentence or ends a notes list (never its own line). @-mentions inline, never `cc:`.
 

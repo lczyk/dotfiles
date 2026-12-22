@@ -18,7 +18,7 @@ fire() {
 
 @test "hints for bare | tail and | head, with or without a space" {
     local c
-    for c in "cat big.log | tail" "cat big.log | tail -50" "grep foo big.log | head -20" "cmd |tail"; do
+    for c in "make test | tail" "cargo build 2>&1 | tail -50" "FOO=1 ./run.sh | head -20" "cmd |tail"; do
         run fire "$c"
         [ "$status" -eq 0 ] || { echo "status: $c"; return 1; }
         [[ "$output" == HINT:* ]] || { echo "no hint: $c"; return 1; }
@@ -95,8 +95,29 @@ tail -5"
     [[ "$output" == HINT:* ]]
 }
 
-@test "quoted pipeline text stays advisory" {
-    run fire 'rg "tee|head|tail" file'
-    [ "$status" -eq 0 ]
-    [[ "$output" == HINT:* ]]
+# -- cheap producers: rerunning costs nothing ---------------------------
+
+@test "no hint when a cheap command feeds the pipe" {
+    local c
+    for c in "cat big.log | tail" "grep -E 'a|b' x | head -20" "FOO=1 git log | head" "/bin/ls -la |tail" \
+        "x=\$(git log | head -1)" "for f in *; do wc -l \$f | tail -1; done" "tail <(sort x)" \
+        "(cd /tmp; ls | head)" 'rg "tee|head|tail" file'; do
+        run fire "$c"
+        [ "$status" -eq 0 ] || { echo "status: $c"; return 1; }
+        [ -z "$output" ] || { echo "hinted: $c"; return 1; }
+    done
+}
+
+@test "a cheap command does not hide a slow one after it" {
+    local c
+    for c in "ls | head; make test | tail" "cd /tmp && make test | tail" "ls
+make test | tail"; do
+        run fire "$c"
+        [[ "$output" == HINT:* ]] || { echo "no hint: $c"; return 1; }
+    done
+}
+
+@test "the hint is one line" {
+    run fire "make test | tail"
+    [ "${#lines[@]}" -eq 1 ]
 }

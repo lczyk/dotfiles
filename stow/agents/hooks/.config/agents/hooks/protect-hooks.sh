@@ -6,14 +6,15 @@
 #
 # request channels:
 #   - write: normalized destination paths supplied in write_paths.
-#   - shell: any `;|&` segment naming a protected path that is not a plain
-#            read (redirects and non-allowlisted commands both deny).
+#   - shell: any command, split at `;|&`, newlines and substitutions, that
+#            names a protected path and is not a plain read (redirects and
+#            non-allowlisted commands both deny).
 #
 # opt out with the `meta` capability -- see _unfenced.
 #
 # TODO(lczyk): the shell side is a read-allowlist over crude segments, not a
 # shell parser. still walks past it:
-#   - $VAR-built or $(...)-built paths
+#   - $VAR-built or $(...)-built paths, so a `for` over protected paths denies
 #   - cd ~/.claude/hooks then a relative edit
 #   - writes from inside an interpreter (python3 -c "open(...,'w')")
 #   - `git -C <path> diff <hook>` -- global options before a read subcommand
@@ -27,13 +28,16 @@ IFS= read -r -d "" INPUT || true
 if _req_cached; then
     OPERATION=$_REQ_OPERATION
     COMMAND=$_REQ_FOLDED
+    RAW=$_REQ_COMMAND_OR_EMPTY
     WRITE_PATHS=$_REQ_WRITE_PATHS
 else
     FIELDS=$(printf '%s' "$INPUT" | jq -r '.operation, (.command // empty)')
     OPERATION=${FIELDS%%$'\n'*}
     COMMAND=
+    RAW=
     if [[ "$FIELDS" == *$'\n'* ]]; then
-        COMMAND=$(_fold "${FIELDS#*$'\n'}")
+        RAW=${FIELDS#*$'\n'}
+        COMMAND=$(_fold "$RAW")
     fi
     WRITE_PATHS=
     [[ "$OPERATION" == write ]] && WRITE_PATHS=$(printf '%s' "$INPUT" | jq -r '.write_paths[]')
@@ -41,12 +45,12 @@ fi
 
 # expand the two home shorthands so `~/.claude/hooks/x` and `$HOME/.claude/...`
 # compare against the absolute globs below.
-COMMAND=${COMMAND//\$\{HOME\}/$HOME}
-COMMAND=${COMMAND//\$HOME/$HOME}
-COMMAND=${COMMAND//\~\//$HOME/}
+RAW=${RAW//\$\{HOME\}/$HOME}
+RAW=${RAW//\$HOME/$HOME}
+RAW=${RAW//\~\//$HOME/}
 # and the current user's own ~name, which bash would expand the same way.
 _me=$(id -un 2>/dev/null); [ -n "$_me" ] || _me=${HOME##*/}
-[ -n "$_me" ] && COMMAND=${COMMAND//\~$_me\//$HOME/}
+[ -n "$_me" ] && RAW=${RAW//\~$_me\//$HOME/}
 
 _unfenced meta && exit 0
 
@@ -189,13 +193,19 @@ PROTECTED_GLOBS=(
 )
 
 # commands that cannot modify their arguments. deliberately excludes the ones
-# that can write to a path they were only "reading": sed (-i), shfmt (-w),
-# awk (print >), and every interpreter. find sits in its own branch below --
-# a read until
-# -delete / -exec and friends make it a write.
-READ_CMDS="ls|cd|pushd|cat|bat|head|tail|less|more|grep|rg|egrep|fgrep|wc|stat|file|du|tree|diff|cmp|readlink|realpath|dirname|basename|shellcheck|bats|shasum|md5|md5sum|sha256sum"
+# that can write to a path they were only "reading": shfmt (-w), sort (-o),
+# awk (print >), and every interpreter. sed and find have their own branches
+# below: sed reads only as a bare line printer, find until -delete / -exec.
+READ_CMDS="jq|cut|nl|od|comm|cksum|test|\\[|\\[\\[|ls|cd|pushd|cat|bat|head|tail|less|more|grep|rg|egrep|fgrep|wc|stat|file|du|tree|diff|cmp|readlink|realpath|dirname|basename|shellcheck|bats|shasum|md5|md5sum|sha256sum"
 GIT_READ_SUBCMDS="diff|show|log|blame|status|ls-files|grep|cat-file|rev-parse"
 FIND_WRITE_RE="(^| )-(delete|exec|execdir|ok|okdir|fls|fprint0?|fprintf)( |$)"
+# flags that make an allowlisted command write a file or run a program.
+WRITE_FLAGS_RE="(tree|less|more) (.* )?(-[a-zA-Z]*[oO]|--(log-file|LOG-FILE))|rg (.* )?--(pre|hostname-bin)([= ]|$)|git +grep (.* )?(-O|--open-files-in-pager)"
+# `sed -n 1,5p <file>...`: number and /regex/ addresses, `p` only. w, e and s
+# scripts, -i, and anything the shell would expand all fall outside it.
+_sq="([0-9]+|[$]|/[^/\\\\']*/)"
+_dq="([0-9]+|/[^/\\\\\"\$]*/)"
+SED_READ_RE="^[ (]*((do|then|else) +)?sed( +-(n|E|r|nE|nr|En|rn))* +('(${_sq}(,${_sq})?p *)+'|\"(${_dq}(,${_dq})?p *)+\"|[0-9]+(,([0-9]+|[$]))?p)( +[\"']?[^] '\"\\\\\$-][^ '\"\\\\\$]*[\"']?\\)*)* *$"
 
 bad=()
 excused=()
@@ -259,22 +269,65 @@ function _bare_token() {
     local tok="$1"
     tok=${tok##*>}
     tok=${tok//[\"\']/}
+    while [[ "$tok" == *")" ]]; do tok=${tok%")"}; done
     printf '%s' "${tok%/}"
 }
 
-# the first token that is neither an env assignment nor a wrapper nor a flag,
+# the first token that is no env assignment, shell keyword, wrapper or flag,
 # reduced to its basename so /usr/bin/cat reads as cat.
 function _leading_cmd() {
     local seg="$1" tok toks
     read -ra toks <<< "$seg"
     for tok in "${toks[@]}"; do
+        while [[ "$tok" == "("* ]]; do tok=${tok#"("}; done
         case "$tok" in
-            (*=*) ;;
+            (*=* | "" | "{" | "!") ;;
+            (if | then | elif | else | while | until | do) ;;
             (sudo | command | env | exec | time | nohup | builtin) ;;
             (-*) ;;
             (*) printf '%s' "${tok##*/}"; return ;;
         esac
     done
+}
+
+# the command, one simple command per line and separator. separators inside
+# quotes are blanked, since they are text there. where quotes cannot be paired
+# by eye (heredoc, substitution, comment) nothing is blanked, and the inside of
+# each substitution is judged as well as the whole. a heredoc is also judged
+# as one line, so its body cannot pass for a command of its own.
+function _scan() {
+    printf '%s' "$1" | LC_ALL=C awk -v q="'" -v d='"' '
+        BEGIN { RS = "\001" }
+        { s = s $0 }
+        END {
+            gsub(/\\\n/, " ", s)
+            n = length(s)
+            plain = n < 20000 && s !~ /<<|`|[$<>]\(/ && !index(s, "$" q)
+            prev = " "
+            for (i = 1; plain && i <= n; i++) {
+                c = substr(s, i, 1)
+                if (st == "") {
+                    if (c == "\\") { out = out c substr(s, ++i, 1); prev = c; continue }
+                    if (c == q || c == d) st = c
+                    else if (c == "#" && prev ~ /[ \t\n;|&(]/) plain = 0
+                } else if (c == st) {
+                    st = ""
+                } else {
+                    if (st == d && c == "\\") { out = out c; c = substr(s, ++i, 1) }
+                    if (c ~ /[;|&<>()\n]/) c = " "
+                }
+                out = out c
+                prev = c
+            }
+            if (plain && st == "") { print out; exit }
+            print s
+            inner = s
+            if (gsub(/[$<>]\(|`/, "\n", inner)) print inner
+            if (s ~ /<</) { gsub(/\n/, " ", s); print s }
+        }
+    ' | sed -E \
+        -e 's%&?>>?[[:space:]]*/dev/null([[:space:];|&)]|$)% \1%g' \
+        -e 's%>&([0-9]+|-)([[:space:];|&)]|$)% \2%g'
 }
 
 # -- shell command -------------------------------------------------------
@@ -288,16 +341,21 @@ if [[ "$OPERATION" == shell && -n "$COMMAND" ]]; then
         bad+=("unstow (removes the fence symlinks)")
     fi
 
-    SEGMENTS=$(_segments "$COMMAND")
+    SEGMENTS=$(_segments "$(_scan "$RAW")")
 
     while IFS= read -r seg; do
+        # PERF: only path-shaped tokens can hit, and a heredoc is mostly prose.
+        [[ "$seg" == */* ]] || continue
         hits=()
         read -ra toks <<< "$seg"
         for tok in "${toks[@]}"; do
+            [[ "$tok" == */* ]] || continue
             tok=$(_bare_token "$tok")
             # a path can hide after an = (dd of=, curl --output=, git --output=,
             # GIT_CONFIG=): judge the value, not the --opt= / key= wrapper.
             [[ "$tok" == *=*/* ]] && tok=${tok##*=}
+            # or straight after a short flag (tree -o/path).
+            [[ "$tok" =~ ^-[a-zA-Z]+/ ]] && tok=/${tok#*/}
             # only path-shaped tokens. without this, readlink resolves every
             # bare word against the cwd, and `ls` run from inside a protected
             # directory would deny itself.
@@ -308,7 +366,7 @@ if [[ "$OPERATION" == shell && -n "$COMMAND" ]]; then
 
         # a redirect anywhere in the segment outweighs any allowlisted
         # command leading it -- `cat x > <hook>` is a write.
-        if [[ "$seg" != *">"* ]]; then
+        if [[ "$seg" != *">"* ]] && ! _grep_q "${seg//[\"\']/}" "(^|[ (/])($WRITE_FLAGS_RE)"; then
             leading=$(_leading_cmd "$seg")
             if [[ "$leading" == git ]]; then
                 # --output <file> makes a read subcommand WRITE that file (-o is
@@ -327,6 +385,11 @@ if [[ "$OPERATION" == shell && -n "$COMMAND" ]]; then
                 fi
             elif [[ "$leading" == find ]]; then
                 if ! _grep_q "$seg" "$FIND_WRITE_RE"; then
+                    excused+=("${hits[@]}")
+                    continue
+                fi
+            elif [[ "$leading" == sed ]]; then
+                if _grep_q "$seg" "$SED_READ_RE"; then
                     excused+=("${hits[@]}")
                     continue
                 fi
@@ -350,14 +413,15 @@ fi
 if ((${#bad[@]})); then
     {
         printf 'BLOCKED: agent safety hooks and prompts are not agent-editable:\n\n'
-        for t in "${bad[@]}"; do printf '    %s\n' "$t"; done
+        printf '    %s\n' "${bad[@]}" | awk '!seen[$0]++'
         printf '\na fence the agent can rewrite is not a fence -- this covers the policy\n'
         printf 'scripts, the harness adapters, the git hooks, the settings that wire\n'
         printf 'them in, and the agent instructions, styles and skills, in both ~/ and\n'
         printf 'the dotfiles checkout.\n\n'
         printf 'if the user asked for a hook or prompt change, they relaunch with the meta\n'
         printf 'capability: AGENT_UNFENCE=meta <agent>. until then, say what you\n'
-        printf 'would have changed and stop. reads via the Read tool are unaffected.\n'
+        printf 'would have changed and stop. plain reads stay free: the Read tool, or\n'
+        printf 'cat, grep, jq, sed -n <lines>p and the like, one path at a time.\n'
     } >&2
     exit 2
 fi

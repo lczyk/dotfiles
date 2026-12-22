@@ -18,16 +18,7 @@ verdicts and capabilities:
 - **`BLOCKED:` is final** never rephrase, split or route around a fence via another tool or script. report and stop.
 - **`REWRITE:` is a redirect** rerun in the named form without asking.
 - **`HINT:` is advisory** weigh it and carry on.
-- **capabilities (`AGENT_UNFENCE`)** comma-separated launch env, e.g. `AGENT_UNFENCE=branch claude` (fish prefix, not `env`, which skips the fish wrappers). you cannot self-grant one.
-    - `branch` -- create / switch branches, `git checkout -b`, `git worktree add` (no delete, force, move, sweeping checkout or worktree remove).
-    - `history` -- `git rebase`, `git reset --soft`, wider `git cherry-pick` (`reset --hard` / `--mixed` / bare and force-push stay blocked).
-    - `remote` -- `ssh`, `scp`, `autossh`, `kubectl exec`, `gcloud compute ssh` (not `git push`).
-    - `push` -- fast-forward `git push` to a named remote (no force, delete, bulk, tags, `--no-verify`, url / path or `-c` overrides -- add `--no-follow-tags` if `push.followTags` drags a tag). base new branches on `origin/main` after `git fetch` (pull / merge stay blocked).
-    - `pr` -- `gh pr create` and title / body / labels `gh pr edit` on current repo (no `-R`, conventional title, ascii body, no attribution -- quoted heredoc for backticked titles, manual handoff if repo forbids conventional prefix). doesn't reach `push` -- push branch first (or pair with `push`) and pass `--head <branch>` so gh won't prompt.
-    - `issue` -- `gh issue create` and title / body `gh issue edit` on current repo (no `-R`, ascii body, no attribution, no required title prefix -- quoted heredoc for backticked titles).
-    - `labels` -- `--add-label` / `--remove-label` on `gh pr edit` / `gh issue edit`.
-    - `gh-token` -- `gh auth token` / `gh auth status -t`. send only where named, never echo to output, files or logs.
-    - `meta` -- lifts `protect-hooks.sh` to edit protected hook / prompt files (never lifts `block-dangerous.sh` overrides like `git -c core.hooksPath`).
+- **capabilities (`AGENT_UNFENCE`)** comma-separated launch env, e.g. `AGENT_UNFENCE=branch claude` (fish prefix, not `env`, which skips the fish wrappers). you cannot self-grant one. known names: `branch`, `history`, `remote`, `push`, `pr`, `issue`, `labels`, `gh-token`, `meta`. the session-start `AGENT_UNFENCE:` line explains the granted ones. for the others (or if that line is missing), read `~/.config/agents/hooks/session-capabilities.sh`.
 - **check before any claim** inspect startup `AGENT_UNFENCE:` or `printenv AGENT_UNFENCE` before claiming a capability is missing, handing a write back or asking to relaunch (all capabilities, incl. `meta` / `remote`, even in discussion). re-check after resume. if present, use it.
 
 ## environment boundaries
@@ -79,4 +70,4 @@ adding a tool means adding its cache / output dirs to `.gitignore` in the same c
 
 ## agent usage
 
-don't spawn one foreground subagent and sit idle -- work inline or fan out in parallel. a lone background subagent pays off only when heavy output would flood context while you work on smth else. in claude code, fresh subagents run haiku at medium effort (`~/.claude/subagent-policy.md`), so keep prompts tight.
+don't spawn one foreground subagent and sit idle -- work inline or fan out in parallel. a lone background subagent pays off only when heavy output would flood context while you work on smth else.

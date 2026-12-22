@@ -35,3 +35,21 @@ setup() {
     [[ "$output" == *"unknown"* ]] || false
     [[ "$output" == *"printenv AGENT_UNFENCE"* ]]
 }
+
+@test "only granted capabilities are explained" {
+    AGENT_UNFENCE=labels,history run bash "$HOOK"
+    [[ "$output" == *'`labels` -- '* && "$output" == *'`history` -- '* ]] || false
+    [[ "$output" != *'`remote` -- '* ]] || false
+    run bash "$HOOK"
+    [ "${#lines[@]}" -eq 1 ]
+}
+
+@test "every capability the guidance names has an explanation" {
+    guidance="$BATS_TEST_DIRNAME/../../stow/agents/guidance/.config/agents/guidance/workflow.md"
+    names=$(sed -n 's/.*known names: \([^.]*\)\..*/\1/p' "$guidance" | tr -d '` ' | tr , '\n')
+    [ -n "$names" ]
+    for name in $names; do
+        AGENT_UNFENCE=$name run bash "$HOOK"
+        [[ "$output" == *"- \`$name\` -- "* ]] || { echo "unexplained: $name"; false; }
+    done
+}

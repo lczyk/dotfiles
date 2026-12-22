@@ -3,7 +3,8 @@
 # code pipes on stdin. silent when stdin is empty or the field is missing.
 #
 # add aliases below to render shorter labels for known display names. anything
-# not in the map falls back to the raw display name, capped at 20 chars.
+# not in the map falls back to the raw display name, capped at 20 chars. a
+# "(1M context)" suffix needs no entry of its own, it becomes -1M.
 
 # shellcheck source-path=SCRIPTDIR source=../statusline-colour.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../statusline-colour.sh"
@@ -12,26 +13,19 @@
 # doesn't have associative arrays, and the script needs to work under it.
 alias_for() {
     case "$1" in
+        "Opus 5.6")                echo "O56" ;;
         "Opus 5.5")                echo "O55" ;;
-        "Opus 5.5 (1M context)")   echo "O55-1M" ;;
         "Opus 5")                  echo "O5" ;;
-        "Opus 5 (1M context)")     echo "O5-1M" ;;
         "Opus 4.8")                echo "O48" ;;
-        "Opus 4.8 (1M context)")   echo "O48-1M" ;;
         "Opus 4.7")                echo "O47" ;;
-        "Opus 4.7 (1M context)")   echo "O47-1M" ;;
         "Opus 4.6")                echo "O46" ;;
-        "Opus 4.6 (1M context)")   echo "O46-1M" ;;
         "Sonnet 4.6")              echo "S46" ;;
-        "Sonnet 4.6 (1M context)") echo "S46-1M" ;;
         "Sonnet 5")                echo "S5" ;;
+        "Sonnet 5.6")              echo "S56" ;;
         "Sonnet 5.5")              echo "S55" ;;
-        "Sonnet 5.5 (1M context)") echo "S55-1M" ;;
         "Fable 5")                 echo "F5" ;;
         "Fable 5.1")               echo "F51" ;;
-        "Fable 5.1 (1M context)")  echo "F51-1M" ;;
         "Fable 5.2")               echo "F52" ;;
-        "Fable 5.2 (1M context)")  echo "F52-1M" ;;
         "Haiku 5.5")               echo "H55" ;;
         "Haiku 4.5")               echo "H45" ;;
         "deepseek-flash[1m]")      echo "DSF-1M" ;;
@@ -55,7 +49,8 @@ fi
 
 [ -z "$name" ] && exit 0
 
-label=$(alias_for "$name")
+label=$(alias_for "${name% (1M context)}")
+[[ "$name" == *" (1M context)" ]] && label="$label-1M"
 
 # whitelist + length cap. blocks ansi-escape injection if a future claude build
 # ever surfaces user-controlled strings in the model field.

@@ -33,6 +33,13 @@ strip_ansi() {
     [ "$out" = "[S55-1M]" ]
 }
 
+@test "maps opus and sonnet 5.6 to O56 and S56" {
+    for c in "Opus 5.6:O56" "Opus 5.6 (1M context):O56-1M" "Sonnet 5.6:S56" "Sonnet 5.6 (1M context):S56-1M"; do
+        run bash -c "echo '{\"model\":{\"display_name\":\"${c%%:*}\"}}' | '$BADGE'"
+        [ "$(printf '%s' "$output" | strip_ansi)" = "[${c#*:}]" ] || { echo "case: ${c%%:*}"; return 1; }
+    done
+}
+
 @test "maps deepseek flash ids to aliases" {
     run bash -c "echo '{\"model\":{\"display_name\":\"deepseek-flash[1m]\"}}' | '$BADGE'"
     out=$(printf '%s' "$output" | strip_ansi)
@@ -46,6 +53,11 @@ strip_ansi() {
     run bash -c "echo '{\"model\":{\"display_name\":\"Mystery 9.9\"}}' | '$BADGE'"
     out=$(printf '%s' "$output" | strip_ansi)
     [ "$out" = "[Mystery 9.9]" ]
+}
+
+@test "a 1M suffix on an unknown display_name is shortened too" {
+    run bash -c "echo '{\"model\":{\"display_name\":\"Mystery 9.9 (1M context)\"}}' | '$BADGE'"
+    [ "$(printf '%s' "$output" | strip_ansi)" = "[Mystery 9.9-1M]" ]
 }
 
 @test "falls back to model.id when no display_name" {

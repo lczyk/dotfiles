@@ -319,6 +319,55 @@ $SRC/evaluate.sh"
     [ "$status" -eq 0 ]
 }
 
+@test "allows reads with a harmless redirect, a quoted separator or jq / sed -n" {
+    for cmd in "cat $SRC/lib.sh 2>/dev/null" "cat $SRC/lib.sh 2>&1 | head" "ls $SRC &>/dev/null" \
+        "grep -n 'a|b' $SRC/lib.sh" "grep -n \"a;b > c\" $SRC/lib.sh" \
+        "jq -r '.a | select(.b > 1)' $HOME/.claude/settings.json" \
+        "sed -n 1,5p $SRC/lib.sh" "sed -n '1,5p;9p' $SRC/lib.sh" "sed -nE '/^_fold/,/^}/p' $SRC/lib.sh" \
+        "[ -e $SRC/lib.sh ] && wc -l $SRC/lib.sh" "if true; then cat $SRC/lib.sh; fi" \
+        "(cat $SRC/lib.sh)" "wc -l \$(git ls-files $SRC)" \
+        "ls /tmp
+cat $SRC/lib.sh"; do
+        run fire "$cmd"
+        [ "$status" -eq 0 ] || { echo "blocked: $cmd"; false; }
+    done
+}
+
+@test "blocks sed forms that can write or execute" {
+    for cmd in "sed -n -i '' 1p $SRC/lib.sh" "sed -n 1p $SRC/lib.sh -i" "sed -n --in-place 1p $SRC/lib.sh" \
+        "sed -ni 1p $SRC/lib.sh" "sed -n '1w $SRC/lib.sh' /etc/hosts" "sed -n '1p;w $SRC/lib.sh' /etc/hosts" \
+        "sed -n '/x/w $SRC/lib.sh' /etc/hosts" "sed -n '1e rm ${SRC:?}/lib.sh' /etc/hosts" \
+        "sed -n \"/\$(rm ${SRC:?}/lib.sh)/p\" /etc/hosts" "sed s/a/b/ $SRC/lib.sh"; do
+        run fire "$cmd"
+        [ "$status" -eq 2 ] || { echo "allowed: $cmd"; false; }
+    done
+}
+
+# REGRESSION: newlines were folded to spaces and substitutions ignored, so a
+# write hid behind the read command leading the line
+@test "blocks a write on a later line, in a substitution or in a subshell" {
+    for cmd in "ls /tmp
+rm ${SRC:?}/lib.sh" "ls \$(rm ${SRC:?}/lib.sh)" "ls \"\$(rm ${SRC:?}/lib.sh)\"" "ls \`rm ${SRC:?}/lib.sh\`" \
+        "cat <(rm ${SRC:?}/lib.sh)" "(rm ${HOME:?}/.claude/settings.json)" "rm \$(git ls-files $SRC)" \
+        "cat <<'E'
+don't
+E
+rm ${SRC:?}/lib.sh
+echo 'x'" "ls # don't
+rm ${SRC:?}/lib.sh # don't" "if true; then rm ${SRC:?}/lib.sh; fi"; do
+        run fire "$cmd"
+        [ "$status" -eq 2 ] || { echo "allowed: $cmd"; false; }
+    done
+}
+
+@test "blocks write flags of otherwise read-only commands" {
+    for cmd in "tree -o $SRC/lib.sh /tmp" "tree /tmp -o$SRC/lib.sh" "less -o $SRC/lib.sh /etc/hosts" "rg --pre rm x $SRC" \
+        "rg --pre=rm x $SRC" "cat /etc/hosts >&$SRC/lib.sh" "cat /etc/hosts 2>/dev/null >$SRC/lib.sh"; do
+        run fire "$cmd"
+        [ "$status" -eq 2 ] || { echo "allowed: $cmd"; false; }
+    done
+}
+
 # -- Shell: find is a read until its write flags ------------------------
 
 @test "allows plain find over the policy dir" {

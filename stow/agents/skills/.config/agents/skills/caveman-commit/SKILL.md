@@ -49,4 +49,4 @@ test!: pin stale-edge eviction before the fix
 
 ## boundaries
 
-writes the message only (does not stage, commit or amend) and outputs it as a fenced block. `/caveman off` or whole-message `"normal mode"` -> verbose commit style.
+writes the message only (does not stage, commit or amend) and outputs it as a fenced block.
