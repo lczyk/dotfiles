@@ -8,9 +8,9 @@ description: >
 argument-hint: "[on|off|status]"
 ---
 
-lofi is the personal writing style (`~/.config/agents/styles/lofi.md`, per-turn digest `lofi-reminder.md`), injected by the claude, codex, copilot and kimi adapters. on by default, no levels.
+lofi is the personal writing style (`~/.config/agents/styles/lofi.md`, per-turn digest `lofi-reminder.md`), injected by the claude, codex and copilot adapters. on by default, no levels.
 
-state is the marker file `${AGENT_STATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agents/state}/lofi-off` (present = off, claude / kimi badge `[x]`, absent = on, badge `[L]` when style hooks are configured).
+state is the marker file `${AGENT_STATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agents/state}/lofi-off` (present = off, claude badge `[x]`, absent = on, badge `[L]` when style hooks are configured).
 
 run the matching command **before** replying -- the marker file is the toggle, and saying lofi is off without creating it changes nothing:
 

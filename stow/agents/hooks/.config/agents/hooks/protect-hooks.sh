@@ -80,13 +80,10 @@ PROTECTED_GLOBS=(
     "$HOME/.codex/hooks.json"
     "$HOME/.copilot/hooks"
     "$HOME/.copilot/hooks/*"
-    "$HOME/.kimi-code/hooks"
-    "$HOME/.kimi-code/hooks/*"
     # config that switches the hooks off without touching a hook file: every
     # git config that can set core.hooksPath (a repo's own .git/config wins
     # over the global one, and a worktree's config.worktree or a submodule's
-    # module config over that), codex's hook switch, copilot's hook list, and
-    # kimi's native hook declarations.
+    # module config over that), codex's hook switch, and copilot's hook list.
     "$HOME/.config/git/config"
     "$HOME/.config/git/config.local"
     "$HOME/.gitconfig"
@@ -100,7 +97,6 @@ PROTECTED_GLOBS=(
     '.git/modules/*/config'
     "$HOME/.codex/config.toml"
     "$HOME/.copilot/settings.json"
-    "$HOME/.kimi-code/config.toml"
     "$HOME/.config/opencode/opencode.json"
     "$HOME/.config/opencode/plugin"
     "$HOME/.config/opencode/plugin/*"
@@ -127,9 +123,6 @@ PROTECTED_GLOBS=(
     "$HOME/.copilot/copilot-instructions.md"
     "$HOME/.copilot/skills"
     "$HOME/.copilot/skills/*"
-    "$HOME/.kimi-code/AGENTS.md"
-    "$HOME/.kimi-code/skills"
-    "$HOME/.kimi-code/skills/*"
     "$HOME/.config/opencode/AGENTS.md"
     "$HOME/.config/hax/AGENTS.md"
     "$HOME/.config/hax/config.json"
@@ -139,7 +132,6 @@ PROTECTED_GLOBS=(
     # the protected config inside. reads are excused by command, not by path.
     "$HOME/.codex"
     "$HOME/.copilot"
-    "$HOME/.kimi-code"
     '*/stow/agents/hooks/.config/agents/hooks'
     '*/stow/agents/hooks/.config/agents/hooks/*'
     '*/stow/common/git/.config/git/hooks'
@@ -152,13 +144,10 @@ PROTECTED_GLOBS=(
     '*/stow/agents/codex/.codex/hooks.json'
     '*/stow/agents/copilot/.copilot/hooks'
     '*/stow/agents/copilot/.copilot/hooks/*'
-    '*/stow/agents/kimi-code/.kimi-code/hooks'
-    '*/stow/agents/kimi-code/.kimi-code/hooks/*'
     '*/stow/common/git/.config/git/config'
     '*/stow/*/git/.config/git/config.local'
     '*/stow/agents/codex/.codex/config.toml'
     '*/stow/agents/copilot/.copilot/settings.json'
-    '*/stow/agents/kimi-code/.kimi-code/config.toml'
     '*/stow/agents/opencode/.config/opencode/opencode.json'
     '*/stow/agents/opencode/.config/opencode/plugin'
     '*/stow/agents/opencode/.config/opencode/plugin/*'
@@ -182,9 +171,6 @@ PROTECTED_GLOBS=(
     '*/stow/agents/copilot/.copilot/copilot-instructions.md'
     '*/stow/agents/copilot/.copilot/skills'
     '*/stow/agents/copilot/.copilot/skills/*'
-    '*/stow/agents/kimi-code/.kimi-code/AGENTS.md'
-    '*/stow/agents/kimi-code/.kimi-code/skills'
-    '*/stow/agents/kimi-code/.kimi-code/skills/*'
     '*/stow/agents/opencode/.config/opencode/AGENTS.md'
     '*/stow/agents/hax/.config/hax/AGENTS.md'
     '*/stow/agents/hax/.config/hax/config.json'

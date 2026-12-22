@@ -19,7 +19,6 @@ setup() {
     [ "$(readlink "$REPO/stow/agents/claude/.claude/CLAUDE.md")" = "../../guidance/.config/agents/guidance/workflow.md" ]
     [ "$(readlink "$REPO/stow/agents/copilot/.copilot/copilot-instructions.md")" = "../../guidance/.config/agents/guidance/workflow.md" ]
     [ "$(readlink "$REPO/stow/agents/opencode/.config/opencode/AGENTS.md")" = "../../../guidance/.config/agents/guidance/workflow.md" ]
-    [ "$(readlink "$REPO/stow/agents/kimi-code/.kimi-code/AGENTS.md")" = "../../guidance/.config/agents/guidance/workflow.md" ]
 
     for harness in claude codex copilot; do
         for skill in caveman caveman-commit grill-me lofi to-issue fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests; do
@@ -27,10 +26,6 @@ setup() {
         done
     done
     [ "$(readlink "$REPO/stow/agents/claude/.claude/skills/to-pr")" = "../../../skills/.config/agents/skills/to-pr" ]
-
-    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests; do
-        [ "$(readlink "$REPO/stow/agents/kimi-code/.kimi-code/skills/$skill")" = "../../../skills/.config/agents/skills/$skill" ]
-    done
 
     for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests; do
         [ "$(readlink "$REPO/stow/agents/hax/.config/hax/skills/$skill")" = "../../../../skills/.config/agents/skills/$skill" ]
@@ -57,25 +52,10 @@ setup() {
         "$TARGET/.config/hax/AGENTS.md" \
         "$TARGET/.config/hax/config.json" \
         "$TARGET/.config/hax/skills/lofi/SKILL.md" \
-        "$TARGET/.config/opencode/AGENTS.md" \
-        "$TARGET/.kimi-code/AGENTS.md" \
-        "$TARGET/.kimi-code/config.toml" \
-        "$TARGET/.kimi-code/tui.toml" \
-        "$TARGET/.kimi-code/hooks/caveman-activate.js" \
-        "$TARGET/.kimi-code/hooks/caveman-config.js" \
-        "$TARGET/.kimi-code/hooks/caveman-mode-tracker.js" \
-        "$TARGET/.kimi-code/hooks/flag-io.js" \
-        "$TARGET/.kimi-code/hooks/safety-adapter.sh" \
-        "$TARGET/.kimi-code/statusline.sh" \
-        "$TARGET/.kimi-code/statusline-colour.sh" \
-        "$TARGET/.kimi-code/statusline.d/14-unfence.sh" \
-        "$TARGET/.kimi-code/statusline.d/20-model.sh" \
-        "$TARGET/.kimi-code/statusline.d/25-git-branch.sh" \
-        "$TARGET/.kimi-code/statusline.d/30-context.sh"; do
+        "$TARGET/.config/opencode/AGENTS.md"; do
         [ -r "$path" ]
     done
     for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests; do
-        [ -r "$TARGET/.kimi-code/skills/$skill/SKILL.md" ]
         [ -r "$TARGET/.pi/agent/skills/$skill/SKILL.md" ]
     done
 }
@@ -97,15 +77,13 @@ setup() {
         "$REPO/stow/agents/claude/.claude/statusline.d" \
         "$REPO/stow/agents/codex/.codex/hooks.json" \
         "$REPO/stow/agents/copilot/.copilot/hooks" \
-        "$REPO/stow/agents/kimi-code/.kimi-code/config.toml" \
         "$REPO/stow/agents/opencode/.config/opencode/plugin/caveman.ts"
     [ "$status" -eq 0 ]
 
-    # claude, codex and kimi hand off to the shared adapter; it, copilot and
+    # claude and codex hand off to the shared adapter; it, copilot and
     # opencode reach the shared evaluator.
     for adapter in "$REPO/stow/agents/claude/.claude/hooks/safety-adapter.sh" \
-        "$REPO/stow/agents/codex/.codex/hooks/safety-adapter.sh" \
-        "$REPO/stow/agents/kimi-code/.kimi-code/hooks/safety-adapter.sh"; do
+        "$REPO/stow/agents/codex/.codex/hooks/safety-adapter.sh"; do
         run rg -F 'hooks/.config/agents/hooks/adapter.sh' "$adapter"
         [ "$status" -eq 0 ] || { echo "no shared adapter: $adapter"; false; }
     done

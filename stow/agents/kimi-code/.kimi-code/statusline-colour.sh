@@ -1,1 +1,0 @@
-../../claude/.claude/statusline-colour.sh

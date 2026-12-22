@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Translate claude / codex / kimi PreToolUse payloads into evaluator requests,
+# Translate claude / codex PreToolUse payloads into evaluator requests,
 # and the evaluator's verdict back into the harness's answer. shell and write
-# payloads share a shape; claude and codex use json hints, kimi uses plain text.
+# payloads share a shape.
 #
-# usage: adapter.sh <claude|codex|kimi> <mode>
-#   claude: shell | write      codex: shell | patch      kimi: shell | write
+# usage: adapter.sh <claude|codex> <mode>
+#   claude: shell | write      codex: shell | patch
 
 HARNESS="${1:-}"
 MODE="${2:-}"
@@ -101,16 +101,10 @@ function _evaluate() {
     decision=$(printf '%s' "$verdict" | jq -er '.decision')
     case "$decision" in
         (allow)
-            if [ "$HARNESS" = "kimi" ]; then
-                printf '%s' "$verdict" | jq -r '
-                    select((.hints // [] | length) > 0) | .hints | join("\n\n")
-                '
-            else
-                printf '%s' "$verdict" | jq -c '
-                    select((.hints // [] | length) > 0)
-                    | {hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: (.hints | join("\n\n"))}}
-                '
-            fi
+            printf '%s' "$verdict" | jq -c '
+                select((.hints // [] | length) > 0)
+                | {hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: (.hints | join("\n\n"))}}
+            '
             return
             ;;
         (deny)
@@ -131,11 +125,10 @@ function main() {
     case "$HARNESS" in
         (claude) name=Claude ;;
         (codex) name=Codex ;;
-        (kimi) name=Kimi ;;
         (*) _deny "BLOCKED: unknown safety adapter harness: $HARNESS" ;;
     esac
     case "$HARNESS:$MODE" in
-        (claude:shell | claude:write | codex:shell | codex:patch | kimi:shell | kimi:write) ;;
+        (claude:shell | claude:write | codex:shell | codex:patch) ;;
         (*) _deny "BLOCKED: unknown $name safety adapter mode: $MODE" ;;
     esac
 

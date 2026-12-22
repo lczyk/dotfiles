@@ -1,1 +1,0 @@
-../../../claude/.claude/statusline.d/30-context.sh

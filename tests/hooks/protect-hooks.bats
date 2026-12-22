@@ -69,20 +69,6 @@ fire_write() {
     [ "$status" -eq 0 ]
 }
 
-@test "blocks Kimi hook and config writes in installed and source locations" {
-    for path in "$HOME/.kimi-code/hooks/caveman-activate.js" "$HOME/.kimi-code/config.toml" \
-        "$HOME/.kimi-code" "$REPO/stow/agents/kimi-code/.kimi-code/hooks/caveman-mode-tracker.js" \
-        "$REPO/stow/agents/kimi-code/.kimi-code/config.toml"; do
-        run fire_write "$path"
-        [ "$status" -eq 2 ] || { echo "allowed: $path"; false; }
-    done
-
-    run fire "cat $HOME/.kimi-code/config.toml"
-    [ "$status" -eq 0 ]
-    run fire "cat $HOME/.kimi-code/tui.toml"
-    [ "$status" -eq 0 ]
-}
-
 # -- the agents' own prompts --------------------------------------------
 # guidance, styles, skills and each harness's instruction file and prompt
 # wiring. an agent rewriting its instructions rewrites the rules.
@@ -94,7 +80,6 @@ fire_write() {
         "$HOME/.claude/skills/x/SKILL.md" "$HOME/.claude/commands/foo.md" \
         "$HOME/.claude/agents/foo.md" "$HOME/.codex/AGENTS.md" "$HOME/.codex/skills/x/SKILL.md" \
         "$HOME/.copilot/copilot-instructions.md" "$HOME/.copilot/skills/x/SKILL.md" \
-        "$HOME/.kimi-code/AGENTS.md" "$HOME/.kimi-code/skills/x/SKILL.md" \
         "$HOME/.config/opencode/AGENTS.md" "$HOME/.config/hax/AGENTS.md" \
         "$HOME/.config/hax/config.json" "$HOME/.config/hax/skills/x/SKILL.md" \
         "$HOME/.config/opencode/plugin/safety.ts" "$HOME/.config/opencode/opencode.json"; do
