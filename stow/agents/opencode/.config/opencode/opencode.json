@@ -11,7 +11,6 @@
   },
   "plugin": [
     "~/git/meridian/plugin/meridian.ts",
-    "~/.config/opencode/plugin/safety.ts",
-    "~/.config/opencode/plugin/caveman.ts"
+    "~/.config/opencode/plugin/safety.ts"
   ]
 }

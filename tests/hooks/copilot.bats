@@ -3,7 +3,7 @@
 
 setup() {
     # a capability from the launching session would mask protect-hooks
-    unset AGENT_UNFENCE CAVEMAN_DEFAULT_MODE
+    unset AGENT_UNFENCE
     REPO="$BATS_TEST_DIRNAME/../.."
     CONFIG_HOME="$BATS_TEST_TMPDIR/config"
     STATE_DIR="$BATS_TEST_TMPDIR/state"
@@ -109,20 +109,11 @@ fire_raw_tool() {
     [[ "$output" == *"Copilot safety adapter failed"* ]]
 }
 
-@test "session start injects lofi, leaves caveman off by default, and honours configured mode" {
+@test "session start injects lofi" {
     run env XDG_CONFIG_HOME="$CONFIG_HOME" AGENT_STATE_DIR="$STATE_DIR" \
         node "$CONTEXT" session-start <<<'{"source":"startup"}'
     [ "$status" -eq 0 ]
     [ "$(printf '%s' "$output" | jq -r '.additionalContext' | grep -c 'lofi -- personal writing style')" -eq 1 ]
-    [ "$(printf '%s' "$output" | jq -r '.additionalContext' | grep -c 'caveman mode active')" -eq 0 ]
-    [ ! -e "$STATE_DIR/caveman-active" ]
-
-    run env XDG_CONFIG_HOME="$CONFIG_HOME" AGENT_STATE_DIR="$STATE_DIR" CAVEMAN_DEFAULT_MODE=full \
-        node "$CONTEXT" session-start <<<'{"source":"startup"}'
-    [ "$status" -eq 0 ]
-    [ "$(printf '%s' "$output" | jq -r '.additionalContext' | grep -c 'lofi -- personal writing style')" -eq 1 ]
-    [ "$(printf '%s' "$output" | jq -r '.additionalContext' | grep -c 'caveman mode active -- level: full')" -eq 1 ]
-    [ "$(cat "$STATE_DIR/caveman-active")" = "full" ]
 }
 
 @test "session start injects the session's capabilities" {
@@ -138,32 +129,6 @@ fire_raw_tool() {
         node "$CONTEXT" session-start <<<'{"source":"startup"}'
     [ "$status" -eq 0 ]
     [ "$(printf '%s' "$output" | jq -r '.additionalContext' | grep -c 'lofi -- personal writing style')" -eq 0 ]
-}
-
-@test "prompt tracking updates shared mode state without hook output" {
-    run env XDG_CONFIG_HOME="$CONFIG_HOME" AGENT_STATE_DIR="$STATE_DIR" \
-        node "$CONTEXT" prompt <<<'{"prompt":"/caveman"}'
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    [ "$(cat "$STATE_DIR/caveman-active")" = "full" ]
-
-    run env XDG_CONFIG_HOME="$CONFIG_HOME" AGENT_STATE_DIR="$STATE_DIR" \
-        node "$CONTEXT" prompt <<<'{"prompt":"/caveman ultra"}'
-    [ "$status" -eq 0 ]
-    [ -z "$output" ]
-    [ "$(cat "$STATE_DIR/caveman-active")" = "ultra" ]
-
-    run env XDG_CONFIG_HOME="$CONFIG_HOME" AGENT_STATE_DIR="$STATE_DIR" \
-        node "$CONTEXT" prompt <<<'{"prompt":"normal mode"}'
-    [ "$status" -eq 0 ]
-    [ ! -e "$STATE_DIR/caveman-active" ]
-}
-
-@test "caveman independent commands are tracked" {
-    run env XDG_CONFIG_HOME="$CONFIG_HOME" AGENT_STATE_DIR="$STATE_DIR" \
-        node "$CONTEXT" prompt <<<'{"prompt":"/caveman-commit"}'
-    [ "$status" -eq 0 ]
-    [ "$(cat "$STATE_DIR/caveman-active")" = "commit" ]
 }
 
 @test "Copilot truncation hint does not deny permission" {

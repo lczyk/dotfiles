@@ -97,7 +97,7 @@ fire_write() {
         "$REPO/stow/agents/codex/.codex/AGENTS.md" \
         "$REPO/stow/agents/hax/.config/hax/AGENTS.md" \
         "$REPO/stow/agents/hax/.config/hax/config.json" \
-        "$REPO/stow/agents/opencode/.config/opencode/plugin/caveman.ts" \
+        "$REPO/stow/agents/opencode/.config/opencode/plugin/safety.ts" \
         "$REPO/stow/agents/opencode/.config/opencode/opencode.json"; do
         run fire_write "$path"
         [ "$status" -eq 2 ] || { echo "allowed: $path"; false; }
@@ -116,7 +116,7 @@ fire_write() {
 }
 
 @test "allows writes to agent runtime state, memory and project instructions" {
-    for path in "$HOME/.config/agents/state/caveman-mode" \
+    for path in "$HOME/.config/agents/state/lofi-off" \
         "$HOME/.claude/projects/-Users-marcin-x/memory/MEMORY.md" \
         "/Users/marcin/someproj/CLAUDE.md" "/Users/marcin/someproj/AGENTS.md" \
         "$HOME/.config/opencode/themes/term-bg.json"; do

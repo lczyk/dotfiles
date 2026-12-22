@@ -3,9 +3,6 @@ vendored from https://github.com/JuliusBrussee/caveman (MIT). see `LICENSE-cavem
 vendored files:
 - `skills/caveman/` -- caveman mode skill
 - `skills/caveman-commit/` -- commit message generator skill
-- `hooks/caveman-activate.js` -- session start activation hook
-- `hooks/caveman-mode-tracker.js` -- per-turn mode tracking hook
-- `hooks/caveman-config.js` -- shared config resolver
 
 local modifications:
 - `skills/caveman/` -- lofi composition (lofi = surface, caveman = density), lofi typography, commit messages routed to `/caveman-commit`

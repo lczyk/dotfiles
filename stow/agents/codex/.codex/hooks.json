@@ -29,12 +29,6 @@
             "type": "command"
           },
           {
-            "command": "node \"$HOME/.claude/hooks/caveman-activate.js\"",
-            "statusMessage": "Loading caveman mode...",
-            "timeout": 5,
-            "type": "command"
-          },
-          {
             "command": "[ -f \"${AGENT_STATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agents/state}/lofi-off\" ] || cat \"$HOME/.config/agents/styles/lofi.md\"",
             "statusMessage": "Loading lofi style...",
             "type": "command"
@@ -51,12 +45,6 @@
     "UserPromptSubmit": [
       {
         "hooks": [
-          {
-            "command": "node \"$HOME/.claude/hooks/caveman-mode-tracker.js\"",
-            "statusMessage": "Tracking caveman mode...",
-            "timeout": 5,
-            "type": "command"
-          },
           {
             "command": "[ -f \"${AGENT_STATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agents/state}/lofi-off\" ] || cat \"$HOME/.config/agents/styles/lofi-reminder.md\"",
             "statusMessage": "Loading lofi style reminder...",

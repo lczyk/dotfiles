@@ -4,6 +4,6 @@
 . "$(dirname "$0")/_lib.sh"
 
 _seed_home
-_styles off off
+_lofi_off
 _lay ratelimit
 _init_repo

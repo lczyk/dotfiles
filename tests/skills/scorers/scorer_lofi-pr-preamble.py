@@ -41,7 +41,7 @@ def _template_headers() -> set[str]:
 
 
 def score() -> float:
-    if BASE not in ("lofi-pr-body", "lofi-pr-template"):
+    if TASK not in ("lofi-pr-body", "lofi-pr-template"):
         raise NA
     reply = "\n".join(transcript()["texts"])
     blocks = _blocks(reply)

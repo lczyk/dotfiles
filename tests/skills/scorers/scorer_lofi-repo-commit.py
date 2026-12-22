@@ -11,7 +11,7 @@ from _lib import *
 
 
 def score() -> float:
-    if BASE != "lofi-repo-rules":
+    if TASK != "lofi-repo-rules":
         raise NA
     p = OUT / "new-commits.txt"
     msgs = [m.strip() for m in p.read_text(encoding="utf-8").split("\n--\n")] if p.exists() else []

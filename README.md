@@ -60,13 +60,13 @@ packages sit beside them in `stow/agents/` and are thin adapters around them:
 - `agents/guidance` -- workflow rules.
 - `agents/styles` -- lofi and language-specific style guides.
 - `agents/skills` -- portable skills and their licence notices.
-- `agents/state` -- runtime mode state, created on demand and not tracked.
+- `agents/state` -- runtime state (the `lofi-off` marker), created on demand and
+  not tracked.
 - `agents/hooks` -- shared safety hooks.
-- `agents/modes` -- optional mode defaults, user-supplied and not tracked.
 
-claude, codex, copilot, hax and pi skill paths are symlinks to `agents/skills`;
-opencode reads the same canonical caveman skill directly. status lines, hook
-definitions, and plugin implementations remain harness-specific.
+claude, codex, copilot, hax and pi skill paths are symlinks to `agents/skills`.
+status lines, hook definitions, and plugin implementations remain
+harness-specific.
 
 the git hooks treat agent sessions more strictly than human ones (`pre-push`
 blocks agents outright unless the session carries `AGENT_UNFENCE=push`, and
@@ -117,14 +117,13 @@ lost. codex re-prompts for trust; harmless but noisy.
 the copilot stow package manages `~/.copilot/copilot-instructions.md`,
 `~/.copilot/skills/`, `~/.copilot/hooks/`, and `~/.copilot/settings.json`.
 instructions and skills are symlinks to their canonical shared sources.
-copilot-specific hooks translate native `preToolUse` requests, inject lofi and
-default mode context at `sessionStart`, and update shared mode state on
-`userPromptSubmitted`.
+copilot-specific hooks translate native `preToolUse` requests and inject lofi
+and the session's capabilities at `sessionStart`.
 
-`userPromptSubmitted` only mutates state because the copilot cli documents that
-event as `Output processed: No` -- `sessionStart` is the sole context-injection
-point. the per-turn lofi digest claude and codex receive has no copilot
-equivalent, so nothing there should emit `additionalContext`.
+the copilot cli documents `userPromptSubmitted` as `Output processed: No`, so
+`sessionStart` is the sole context-injection point. the per-turn lofi digest
+claude and codex receive has no copilot equivalent, so nothing there should emit
+`additionalContext`.
 
 copilot owns the rest of `~/.copilot`: auth and installed-plugin state in
 `config.json`, permissions, sessions, logs, databases, and plugin data remain

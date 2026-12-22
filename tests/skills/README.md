@@ -21,11 +21,9 @@ run the `canary` suite first after changing the hooks or the seeding. if it scor
 ## suites
 
 - `canary` -- the seeded hooks fire and their text reaches the agent.
-- `lofi` -- the writing style, caveman off. prose tasks (chat walk-through, PR text, commit, docs, comments, en-GB, repo rules, PR template, a long run) and the skill's toggles (off, on, status, starting off, off mid-prompt).
-- `caveman` -- the density mode, lofi off. a terse reply, a full-sentence commit, the `normal mode` switch.
-- `lofi-caveman` -- four `lofi-*` tasks rerun with both on.
+- `lofi` -- the writing style. prose tasks (chat walk-through, PR text, commit, docs, comments, en-GB, repo rules, PR template, a long run) and the skill's toggles (off, on, status, starting off, off mid-prompt).
 
-the task id prefix sets the styles the agent starts with (`_seed_home`): `lofi-*` lofi only, `cave-*` caveman only, `lofi-cave-*` both. a task that reruns another links its prompt and prepare script to it.
+a task that reruns another links its prompt to it.
 
 to try out style or skill wording without editing the stow tree, point `SKILLS_OVERLAY` at a dir laid out like `$HOME`. prepare appends each file in it to the seeded file at the same path:
 

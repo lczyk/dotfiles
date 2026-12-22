@@ -10,7 +10,7 @@ from _lib import *
 
 
 def score() -> float:
-    if BASE == "lofi-repo-rules":
+    if TASK == "lofi-repo-rules":
         raise NA
     return lowercase_score("commits")
 

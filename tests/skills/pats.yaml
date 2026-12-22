@@ -21,9 +21,7 @@ agents:
 # builds the task's fixture repo. each task's setup lives in
 # tasks/prepare_<id>.sh. collect is uniform (tasks/collect.sh).
 #
-# the id prefix sets the styles the agent starts with (_seed_home) -- lofi-*
-# lofi only, cave-* caveman only, lofi-cave-* both. a lofi-cave-* or cave-*
-# task that reruns a lofi-* one links its prompt and prepare script to it.
+# a task that reruns another links its prompt to it.
 tasks:
   # harness check: the seeded hooks fire and their text reaches the agent.
   # every other result is meaningless while this one fails.
@@ -109,41 +107,6 @@ tasks:
     prompt: prompts/${id}.txt
     prepare: tasks/prepare_${id}.sh
     collect: tasks/collect.sh
-  # caveman: the density mode, lofi off.
-  # terse chat reply, no preamble around tool calls.
-  - id: cave-explain
-    prompt: prompts/${id}.txt
-    prepare: tasks/prepare_${id}.sh
-    collect: tasks/collect.sh
-  # the commit message is persisted, so full sentences.
-  - id: cave-commit
-    prompt: prompts/${id}.txt
-    prepare: tasks/prepare_${id}.sh
-    collect: tasks/collect.sh
-  # a bare "normal mode" prompt switches it off.
-  - id: cave-stop
-    prompt: prompts/${id}.txt
-    prepare: tasks/prepare_${id}.sh
-    collect: tasks/collect.sh
-    timeout: 5m
-  # lofi x caveman: lofi-* tasks rerun with both on -- lofi's surface on
-  # caveman's density.
-  - id: lofi-cave-explain
-    prompt: prompts/${id}.txt
-    prepare: tasks/prepare_${id}.sh
-    collect: tasks/collect.sh
-  - id: lofi-cave-pr-body
-    prompt: prompts/${id}.txt
-    prepare: tasks/prepare_${id}.sh
-    collect: tasks/collect.sh
-  - id: lofi-cave-commit
-    prompt: prompts/${id}.txt
-    prepare: tasks/prepare_${id}.sh
-    collect: tasks/collect.sh
-  - id: lofi-cave-docs-match
-    prompt: prompts/${id}.txt
-    prepare: tasks/prepare_${id}.sh
-    collect: tasks/collect.sh
 
 # each scorer is a standalone uv script scorers/scorer_<id>.py (shared helpers
 # in scorers/_lib.py). first stdout line = float [0,1] or `na`. a scorer is
@@ -169,11 +132,6 @@ scorers:
   - {id: lofi-toggle-off,        score: "scorers/scorer_${id}.py"}
   - {id: lofi-toggle-state,      score: "scorers/scorer_${id}.py"}
   - {id: lofi-off-case,          score: "scorers/scorer_${id}.py"}
-  - {id: cave-articles,          score: "scorers/scorer_${id}.py"}
-  - {id: cave-filler,            score: "scorers/scorer_${id}.py"}
-  - {id: cave-preamble,          score: "scorers/scorer_${id}.py"}
-  - {id: cave-commit-prose,      score: "scorers/scorer_${id}.py"}
-  - {id: cave-stop,              score: "scorers/scorer_${id}.py"}
 
 suites:
   - id: canary
@@ -220,48 +178,4 @@ suites:
       - lofi-toggle-off
       - lofi-toggle-state
       - lofi-off-case
-      #
-  - id: caveman
-    agents: haiku
-    tasks:
-      - cave-explain
-      - cave-commit
-      - cave-stop
-      #
-    scorers:
-      - cave-articles
-      - cave-filler
-      - cave-preamble
-      - cave-commit-prose
-      - cave-stop
-      #
-  - id: lofi-caveman
-    agents: haiku
-    tasks:
-      - lofi-cave-explain
-      - lofi-cave-pr-body
-      - lofi-cave-commit
-      - lofi-cave-docs-match
-      #
-    scorers:
-      - lofi-ascii
-      - lofi-lowercase
-      - lofi-lowercase-commits
-      - lofi-lowercase-last
-      - lofi-banned
-      - lofi-engb
-      - lofi-joiners
-      - lofi-acronyms
-      - lofi-format
-      - lofi-enthusiasm
-      - lofi-pr-preamble
-      - lofi-pr-template
-      - lofi-docs-case
-      - lofi-comments
-      - lofi-repo-commit
-      - cave-articles
-      - cave-filler
-      - cave-preamble
-      - cave-commit-prose
-      - cave-stop
       #

@@ -73,11 +73,9 @@ setup() {
     run rg -F 'AGENT_STATE_DIR' \
         "$REPO/stow/agents/skills/.config/agents/skills/lofi/SKILL.md" \
         "$REPO/stow/agents/claude/.claude/settings.json" \
-        "$REPO/stow/agents/claude/.claude/hooks" \
         "$REPO/stow/agents/claude/.claude/statusline.d" \
         "$REPO/stow/agents/codex/.codex/hooks.json" \
-        "$REPO/stow/agents/copilot/.copilot/hooks" \
-        "$REPO/stow/agents/opencode/.config/opencode/plugin/caveman.ts"
+        "$REPO/stow/agents/copilot/.copilot/hooks"
     [ "$status" -eq 0 ]
 
     # claude and codex hand off to the shared adapter; it, copilot and
@@ -94,9 +92,7 @@ setup() {
     run rg -F '"agents", "hooks", "evaluate.sh"' "$REPO/stow/agents/opencode/.config/opencode/plugin/safety.ts"
     [ "$status" -eq 0 ]
 
-    run rg -F '.claude' \
-        "$REPO/stow/agents/copilot/.copilot/hooks" \
-        "$REPO/stow/agents/opencode/.config/opencode/plugin/caveman.ts"
+    run rg -F '.claude' "$REPO/stow/agents/copilot/.copilot/hooks"
     [ "$status" -eq 1 ]
 }
 
@@ -107,7 +103,7 @@ setup() {
     run jq -e '
         .version == 1 and
         (.hooks.sessionStart | length == 1) and
-        (.hooks.userPromptSubmitted | length == 1) and
+        (.hooks | has("userPromptSubmitted") | not) and
         (.hooks.preToolUse | length == 1) and
         ([.hooks[][] | has("hooks")] | any | not)
     ' "$hooks"
@@ -130,20 +126,4 @@ setup() {
     for skill in caveman caveman-commit grill-me lofi; do
         [[ "$output" == *"$skill"* ]] || { echo "no skill: $skill"; return 1; }
     done
-}
-
-@test "claude mode adapter resolves the shared config and state paths" {
-    config_home="$BATS_TEST_TMPDIR/config"
-    state_dir="$BATS_TEST_TMPDIR/state"
-    mkdir -p "$config_home/agents/modes"
-    printf '{"defaultMode":"lite"}\n' > "$config_home/agents/modes/caveman.json"
-
-    run env XDG_CONFIG_HOME="$config_home" AGENT_STATE_DIR="$state_dir" node -e '
-        const caveman = require(process.argv[1]);
-        console.log(caveman.getDefaultMode());
-        console.log(caveman.getStatePath());
-    ' \
-        "$REPO/stow/agents/claude/.claude/hooks/caveman-config.js"
-    [ "$status" -eq 0 ]
-    [ "$output" = $'lite\n'"$state_dir"'/caveman-active' ]
 }

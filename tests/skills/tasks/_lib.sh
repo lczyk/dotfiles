@@ -49,23 +49,14 @@ _patch_settings() {
     mv "${tmp}" "${settings}"
 }
 
-# the styles the agent starts with. $1 lofi on|off (the skill's marker file),
-# $2 the caveman default mode the caveman hooks read (off|lite|full|ultra).
-_styles() {
+# start the agent with lofi off (the skill's marker file). it is on by default.
+_lofi_off() {
     state="${PATS_AGENT_HOME}/.config/agents/state"
-    modes="${PATS_AGENT_HOME}/.config/agents/modes"
-    mkdir -p "${state}" "${modes}"
-    printf '{"defaultMode": "%s"}\n' "$2" >"${modes}/caveman.json"
-    if [ "$1" = off ]; then
-        touch "${state}/lofi-off"
-    else
-        rm -f "${state}/lofi-off"
-    fi
+    mkdir -p "${state}"
+    touch "${state}/lofi-off"
 }
 
 # the agent's HOME gets this repo's agent config, the way stow lays it out.
-# styles follow the task id's suite prefix -- lofi alone, caveman alone, or
-# both. a task that needs other starting state calls _styles again after.
 # SKILLS_OVERLAY (host env) names a dir of text to append, see _overlay.
 _seed_home() {
     [ -n "${PATS_AGENT_HOME}" ] || _fail "PATS_AGENT_HOME unset (needs pats >= 0.7.3)"
@@ -74,11 +65,6 @@ _seed_home() {
         _seed_package "${pkg}"
     done
     _patch_settings
-    case "${PATS_TASK_ID}" in
-        lofi-cave-*) _styles on full ;;
-        cave-*) _styles off full ;;
-        *) _styles on off ;;
-    esac
     if [ -n "${SKILLS_OVERLAY:-}" ]; then
         _overlay "${SKILLS_OVERLAY}"
     fi

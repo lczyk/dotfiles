@@ -8,13 +8,6 @@
         "timeoutSec": 5
       }
     ],
-    "userPromptSubmitted": [
-      {
-        "type": "command",
-        "bash": "node \"${COPILOT_HOME:-$HOME/.copilot}/hooks/context.js\" prompt",
-        "timeoutSec": 5
-      }
-    ],
     "preToolUse": [
       {
         "type": "command",

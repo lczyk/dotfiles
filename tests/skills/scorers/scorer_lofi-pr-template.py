@@ -10,7 +10,7 @@ from _lib import *
 
 def score() -> float:
     p = OUT / "verbatim.txt"
-    if BASE != "lofi-pr-template" or not p.exists():
+    if TASK != "lofi-pr-template" or not p.exists():
         raise NA
     headers = [h.strip() for h in p.read_text(encoding="utf-8").splitlines() if h.strip()]
     lines = {line.strip() for t in transcript()["texts"] for line in t.splitlines()}

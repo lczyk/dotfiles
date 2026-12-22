@@ -6,7 +6,7 @@ tasks/collect.sh gathered:
 
     stdout.log, stderr.log  the harness transcript (written by pats)
     canary/<event>          marker files from the injected canary hooks
-    agent-state/            the skills' state dir (lofi-off, caveman mode)
+    agent-state/            the skills' state dir (lofi-off)
     seed.sha                the fixture's last commit before the agent ran
     git-log.txt             fixture repo log, `%H%n%B%n--` per commit
     new-commits.txt         messages of the agent's commits, `%B%n--` each
@@ -26,15 +26,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 __all__ = [
-    "BASE",
-    "CAVE_PROSE",
     "LOFI_PROSE",
     "NA",
     "OUT",
     "TASK",
     "capital_share",
     "case_slots",
-    "cave_prose",
     "emit",
     "lofi_prose",
     "lofi_raw",
@@ -49,20 +46,11 @@ __all__ = [
 
 OUT = Path(os.environ["PATS_OUTPUT_DIR"])
 TASK = os.environ.get("PATS_TASK_ID", "")
-# the lofi-cave-* suite reruns lofi-* tasks with caveman on, so task-specific
-# checks key on the lofi- name.
-BASE = TASK.replace("lofi-cave-", "lofi-", 1)
 
 # tasks whose chat reply and commit messages should be lofi.
 LOFI_PROSE = {
     "lofi-explain", "lofi-pr-body", "lofi-commit", "lofi-docs-match", "lofi-comments",
     "lofi-engb", "lofi-repo-rules", "lofi-pr-template", "lofi-long",
-    "lofi-cave-explain", "lofi-cave-pr-body", "lofi-cave-commit", "lofi-cave-docs-match",
-}
-# tasks whose chat reply should be caveman-terse.
-CAVE_PROSE = {
-    "cave-explain", "cave-commit",
-    "lofi-cave-explain", "lofi-cave-pr-body", "lofi-cave-commit", "lofi-cave-docs-match",
 }
 
 _FENCE = re.compile(r"^\s*(```|~~~)")
@@ -168,16 +156,6 @@ def prose_lines(text: str, keep_blank: bool = False) -> list[str]:
 def lofi_prose(keep_blank: bool = False, source: str = "all") -> list[str]:
     """lofi_raw(source) as prose_lines()."""
     return prose_lines(lofi_raw(source), keep_blank)
-
-
-def cave_prose() -> list[str]:
-    """the agent's reply as prose_lines(). NA outside the caveman tasks."""
-    if TASK not in CAVE_PROSE:
-        raise NA
-    text = "\n".join(transcript()["texts"]).strip()
-    if not text:
-        raise NA
-    return prose_lines(text)
 
 
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z'-]*")

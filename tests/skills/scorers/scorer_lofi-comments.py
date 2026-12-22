@@ -30,7 +30,7 @@ def _added_comments() -> list[str]:
 
 
 def score() -> float:
-    if BASE != "lofi-comments":
+    if TASK != "lofi-comments":
         raise NA
     comments = _added_comments()
     if not comments:
