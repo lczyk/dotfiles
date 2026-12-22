@@ -30,11 +30,11 @@ tar -xf "$INPUT" -C "$DIR"
         blob_path="$DIR/blobs/$short_sha"
         mkdir -p "$blob_path"
         file_info=$(file "$blob")
-        if echo "$file_info" | grep -q "gzip compressed data"; then
+        if grep -q "gzip compressed data" <<<"$file_info"; then
             echo "Unpacking $short_sha (gzip)"
             # NOTE: assume we are .tar.gz
             gunzip -c "$blob" | tar -xf - -C "$blob_path"
-        elif echo "$file_info" | grep -q "JSON text data"; then
+        elif grep -q "JSON text data" <<<"$file_info"; then
             echo "Unpacking $short_sha (JSON)"
             cp "$blob" "$blob_path/blob.json"
         else

@@ -21,7 +21,7 @@ function _fail() {
     exit 1
 }
 
-# shellcheck source=lib.sh
+# shellcheck source-path=SCRIPTDIR source=lib.sh
 . "$SCRIPT_DIR/lib.sh" 2>/dev/null || _fail "lib.sh is missing next to $0"
 
 # PERF: one jq pass validates the request and extracts its fields into
