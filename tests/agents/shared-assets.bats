@@ -21,17 +21,17 @@ setup() {
     [ "$(readlink "$REPO/stow/agents/opencode/.config/opencode/AGENTS.md")" = "../../../guidance/.config/agents/guidance/workflow.md" ]
 
     for harness in claude codex copilot; do
-        for skill in caveman caveman-commit grill-me lofi to-issue fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests; do
+        for skill in caveman caveman-commit grill-me lofi to-issue fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests tighten-prose; do
             [ "$(readlink "$REPO/stow/agents/$harness/.${harness}/skills/$skill")" = "../../../skills/.config/agents/skills/$skill" ]
         done
     done
     [ "$(readlink "$REPO/stow/agents/claude/.claude/skills/to-pr")" = "../../../skills/.config/agents/skills/to-pr" ]
 
-    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests; do
+    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests tighten-prose; do
         [ "$(readlink "$REPO/stow/agents/hax/.config/hax/skills/$skill")" = "../../../../skills/.config/agents/skills/$skill" ]
     done
 
-    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests; do
+    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests tighten-prose; do
         [ "$(readlink "$REPO/stow/agents/pi/.pi/agent/skills/$skill")" = "../../../../skills/.config/agents/skills/$skill" ]
     done
 }
@@ -55,7 +55,7 @@ setup() {
         "$TARGET/.config/opencode/AGENTS.md"; do
         [ -r "$path" ]
     done
-    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests; do
+    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests tighten-prose; do
         [ -r "$TARGET/.pi/agent/skills/$skill/SKILL.md" ]
     done
 }
