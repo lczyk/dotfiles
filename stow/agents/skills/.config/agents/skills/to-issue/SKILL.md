@@ -29,25 +29,27 @@ no form -> freeform below (regardless of personal vs upstream repo).
 
 **title** lowercase, no full stop, one clause under ~10 words, symptom- or action-first. backtick commands, flags, filenames, packages and symbols.
 
-- prefix matches the repo's recent issues: `bug:` (not `fix:`), `feat:` / `enhancement:`, `ci:`, `chore:`, `docs:`, `nit:` / `nitpick:`. optional `?:` when validity is uncertain (`bug?: ...`).
-- optional scope in parens (`bug(26.10):`, `feat(testing):`) on shared / work repos, almost never on personal or upstream repos.
+- prefix matches the repo's recent issues: `bug:` (not `fix:`), `feat:`, `chore:`, `docs:`.
+- optional scope in parens (`bug(26.10):`, `feat(testing):`).
 
-**body** lofi voice (`~/.config/agents/styles/lofi.md`), natural readable english, standalone and succinct (ascii applies to your prose -- pasted transcripts, logs and ui strings keep their glyphs for manual paste, or get transliterated to ascii when posting via `gh issue create`). no fixed template, default is short (2-4 lines for `nit:` / `enhancement:`, short paragraph + evidence for `bug:`, longer for `ci:` logs).
+**body** lofi voice (`~/.config/agents/styles/lofi.md`), natural readable english, standalone and succinct (ascii applies to your prose -- pasted transcripts, logs and ui strings keep their glyphs). no fixed template, default is a short paragraph (2-4 lines), plus evidence for `bug:`.
 
-- open directly on the symptom or current behaviour (`at the moment ...`, `atm ...`), no greeting or preamble. standing ask modal: `we should ...`.
+- no greeting or preamble. open directly on the symptom or current behaviour.
 - add a provenance line when identifiable (`raised here: <url>`, `spotted while reviewing #171`).
 - make evidence load-bearing:
     - fenced pasted log / error / terminal transcript, or minimal runnable repro (`mwe.py` / failing test)
     - show expected-vs-actual inline in output or a comment (`# None None, expected 512 512`), never separate expected / actual headings
     - ci run permalink + excerpt, `<!-- screenshot here -->` for visual bugs, `>` blockquote for upstream excerpts, version / env (`--version` + commit) only when relevant
 - numbered repro steps only when reaching the failure takes a sequence.
-- keep unverified root-cause guesses hedged (_i think_, _looks like_, _unsure_, trailing `?`).
-- put fix ideas / open qs last (e.g. `## fix ??`, `possible fixes:`, or a short `diff` fence).
-- links: one inline (`see https://...`), several as bare urls under `### see also` or `related to:`. bold `**(this issue)**` in sibling lists.
+- keep unverified root-cause guesses hedged (_looks like_, _unsure_, trailing `?`).
+- avoid first-person statements and promises on behalf of the user.
+- if appropriate, put fix ideas / open qs last (e.g. `## fix ??`, `possible fixes:`).
+- reference specific lines of code, functions or classes only very sparingly, if at all -- no need to describe the code to the people who maintain it. when you do reference code, make it a markdown link to the relevant file or lines, as a permalink pinned to a commit.
 - headings only when the body genuinely needs sectioning (lowercase, topic-named or plain generic). never inflate one-liners into paragraphs.
 - references: same-repo `#N`, cross-repo full urls, never `closes #` / `fixes #`. @-mentions inline for credit or direct asks. tables only for a real matrix, `<details>` only for long dumps in external trackers.
 
 ### 5. hand it over
 
 - print the **title** on its own line as inline code, and the **body** as plain unfenced markdown.
-- check `AGENT_UNFENCE`: unless the user asked to post it and the session carries `issue`, don't post -- hand over the draft (and the matching `gh issue create` command if requested).
+- write the body to a unique `/tmp/ai/` file and give the user a one-liner to post it -- `gh issue create -t '<title>' -F <path>` (single-quote the title, since it may carry backticks).
+- never post the issue yourself.
