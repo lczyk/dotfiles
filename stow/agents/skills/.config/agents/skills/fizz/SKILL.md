@@ -29,7 +29,7 @@ model-based tests that drive a real system from a spec (`fizz mbt-scaffold`, `fi
 
 treat formal modelling as a working step, not a paper (blog.fizzbee.ai: "your .md file is not a specification").
 
-**docs run ahead of releases** `main`'s [LANGUAGE_REFERENCE.md](https://github.com/fizzbee-io/fizzbee/blob/main/examples/references/LANGUAGE_REFERENCE.md) documents unreleased features. check the installed tag (`brew info fizzbee`) and read `.../blob/v<version>/examples/references/LANGUAGE_REFERENCE.md`. in 0.5.4, `possibly` / `always possibly`, `fair<fault>`, `@assume`, and calling fizz `func`s inside assertions are missing (parse error or `undefined` panic). without `fair<fault>`, cap modelled failures with `max_actions` so liveness can outlast them.
+**this skill is written for fizzbee 0.6** check the installed version first (`brew list --versions fizzbee`). below 0.6, temporal formulas, `possibly`, `fair<fault>`, `@assume`, `import`, `threads`, `cardinality` and fizz funcs inside assertions are missing, so ask the user to upgrade rather than work around them. read the docs at the matching tag, e.g. [LANGUAGE_REFERENCE.md at v0.6.1](https://github.com/fizzbee-io/fizzbee/blob/v0.6.1/examples/references/LANGUAGE_REFERENCE.md), since `main` is already on 2.0.
 
 ### when it earns its keep
 
@@ -58,7 +58,7 @@ put a numbered ears list in the spec's header comment before modelling:
 #      stale value and mark it stale.
 ```
 
-`WHILE` = state, `WHEN` = event, `IF ... THEN` = unwanted condition. separate **invariants** (every state) from **pre / postconditions** (one action). write observable behaviour, not mechanism, and tag each assertion with its id (`# R6`).
+`WHILE` = state, `WHEN` = event, `IF ... THEN` = unwanted condition. a `WHEN ... SHALL` that takes time maps to `P leadsto Q`. separate **invariants** (every state) from **pre / postconditions** (one action). write observable behaviour, not mechanism, and tag each assertion with its id (`# R6`).
 
 ### 3. model
 
@@ -70,22 +70,29 @@ one `<component>.fizz` file: frontmatter, header comment (scope, run command, re
 - **keep deadlock detection on** give only genuine terminal states a guarded stutter action (`require <done-condition>` + `pass`) -- an unguarded `NoOp` hides real deadlocks.
 - **match lock granularity** one mutex section = one `atomic:` block. lock drop + retake = two blocks with a yield between them.
 - **disable `crash_on_yield` for in-process code** goroutines / threads don't vanish mid-call. enable only for process crashes.
+- **mark modelled faults `fair<fault>`** drops, partitions and spurious timeouts then happen any number of times but not forever, so liveness can outlast them without a `max_actions` cap.
+- **ask where threads are, don't shadow it** label the block and use `threads.inside("Action.cs")` instead of an `in_cs` variable.
 - **keep dead processes dead** `alive` flag + `require alive` at the top of each later block in a multi-step action (parks that thread without false deadlock).
 - **snapshots lag** assert snapshot properties on the refreshing transition and document the lag.
 - **document merged steps** note in the header what each atomic action collapses and why it's safe (single lock, single goroutine, disjoint state) -- otherwise split it. a read (incl. clock read) and acting on it are two steps unless one lock covers both.
 - **counters for "only via"** e.g. `fetches <= requests + 1` avoids naming actions.
 - **don't mistake the model for the code** note abstractions in the header and cover real code with tests.
 
-#### 0.5.4 quirks
+#### quirks
+
+both undocumented and still there in 0.6.0:
 
 - **`oneof` over a list returns a copy** mutating `r.status` after `r = oneof [x for x in runs if ...]` mutates a copy and silently stalls (tell: tiny state count). pick an index (`i = oneof [j for j in range(len(runs)) if ...]`) and mutate `runs[i]`.
-- **top-level `def` cannot read state and ignores `--preinit-hook` overrides** a plain `def` only sees constants and closes over the spec's original constant values even after `--preinit-hook` overrides them (actions, assertions and fizz `func`s see the override). pass state and overridable constants as args to `def`, or use an `atomic func` (called as `x = f(...)`, not callable from assertions in 0.5.4).
+- **top-level `def` cannot read state and ignores `--preinit-hook` overrides** it keeps the spec's original constants, while actions, assertions and fizz `func`s see the override. pass state and overridable constants as args, or use an `atomic func`.
 
 ### 4. properties
 
 - **`always assertion`** state invariants.
 - **`transition assertion Name(before, after)`** single-step rules -- return `True` on stutter / unrelated steps first.
 - **`always eventually`** progress, paired with `fair` on the progressing action (weak `fair` by default).
+- **temporal formulas** `P leadsto Q` for a request that must be served, `(not served) unless requested` for ordering, `always possibly P` for "can always get back to". see [language](#language).
+- **a formula instead of a history flag** `always (P implies always not Q)` checks everything that follows any `P` state, so the model needs no `was_p` variable.
+- **`@assume` for one property** when a property only holds if users or the environment behave, put `@assume(finite=["Delete"], weak_fair=["Restore"])` on that assertion rather than making the action fair for all of them.
 - **`exists assertion`** reachability / coverage -- tie to a transition counter so `Init` doesn't trivially satisfy it.
 - **watch for vacuity** `[A]p` passes when `A` never fires. assert required actions can fire (`exists`) and forbidden ones stay blocked.
 - **witness the event, not a later state** set a flag inside the action at the moment the case happens (`removed_dead = True`) instead of checking post-hoc state conjunctions.
@@ -103,16 +110,18 @@ review is cheap and checking is slow: run spec-review rounds back to back (check
 
 run mutation testing only once the spec is settled. for each property, write one mutant that should break it (drop a clamp, skip a lock, remove `fair`) and run them sequentially (or small concurrency) in one pass. a passing mutant exposes a missing or weak property. stop once every property has failed at least once and no mutant passes.
 
-always put mutants in a unique scratch dir under `/tmp/ai/` (copying sibling `fizz.yaml` and imported `.star` files) so `out/` and `.json` sidecars stay out of the repo and concurrent runs don't collide. fail closed on setup and reject incomplete runs (`rc == 137` or `Interrupted.`) before attributing a verdict:
+always put mutants in a unique scratch dir under `/tmp/ai/` (copying `fizz.yaml` and the `.star` files below the spec) so `out/` and `.json` sidecars stay out of the repo and concurrent runs don't collide. fail closed on setup and reject incomplete runs (`rc == 137` or `Interrupted.`) before attributing a verdict:
 
 ```sh
 d=$(mktemp -d /tmp/ai/fizz-mut.XXXXXX) && cd "$d" || exit 1
 python3 - <<'EOF'
 import pathlib, shutil
 src = pathlib.Path('/path/to/spec.fizz')
-for p in [src.with_name('fizz.yaml'), *src.parent.glob('*.star')]:
+for p in [src.with_name('fizz.yaml'), *src.parent.rglob('*.star')]:
     if p.exists():
-        shutil.copy2(p, p.name)
+        dst = pathlib.Path(p.relative_to(src.parent))
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, dst)
 pathlib.Path('mut_no_clamp.fizz').write_text(
     src.read_text().replace("    top = min(top, N)", "    pass")
 )
@@ -154,7 +163,7 @@ python-like, built on starlark.
 deadlock_detection: true        # false for interactive apps
 options:
   max_actions: 100
-  max_concurrent_actions: 2     # 1 for single-user apps
+  max_concurrent_actions: 2     # the default. 1 for single-user apps
   crash_on_yield: false         # true = roles may crash at any yield point
 action_options:
   "Client.Send":                # or a top-level action's bare name
@@ -186,7 +195,7 @@ action Init:                    # runs once, its variables become global state
     client = Client()
     queue = []
 
-atomic fair action Produce:     # [atomic | serial | parallel | oneof] [fair | fair+] action
+atomic fair action Produce:     # [atomic | serial] [fair | fair<strong> | fair<fault>] action
     require len(queue) < MAX    # false disables the action
     x = oneof [1, 2, 3]         # nondeterministic pick
     queue.append(x)
@@ -206,11 +215,21 @@ transition assertion OneAtATime(before, after):
 
 always eventually assertion HasRoom:    # also: eventually always
     return len(queue) < MAX
+
+assertion Drops:                        # no prefix: returns a temporal formula
+    return len(queue) == MAX leadsto len(queue) < MAX
 ```
 
 - **yields** an action is serial by default and yields between statements. `atomic:`, `serial:`, `parallel:` and `oneof:` also work as blocks inside one.
 - **enabled** an action counts as enabled only once it runs a simple statement (`=`, a method call, `pass`).
-- **fairness** `fair` (weak) covers an action that stays enabled, `fair+` one that is enabled on and off.
+- **fairness** `fair` (weak) covers an action that stays enabled, `fair<strong>` one that is enabled on and off. `fair<fault>` happens only finitely often.
+- **formulas** `always`, `eventually`, `until` (strong), `unless` (weak until), `leadsto`, `implies` and `possibly` (some path gets there, fair or not). one `return`, at the end. prefix operators bind tightest and the binary ones don't chain, so parenthesise: `always (x >= 0 and y >= 0)`. locals are recomputed in every state, so they can't hold an old value.
+- **per value or instance** `assertion Served for c in range(N):` checks one instance per value. a formula declared inside a role is checked per role instance, with `self.__deleted__` for one that went away. `always`, `exists` and `transition` stay at the top level.
+- **transition assertions** run at yield points only, with `before` at the start of the step, so they never see the middle of an atomic block.
+- **funcs in assertions** fizz funcs can be called anywhere in one, if deterministic.
+- **imports** come first: `import threads`, `from helpers.ring import next_slot` (`helpers/ring.star`). with no imports every sibling `.star` loads by itself, with any import only the imported ones do. `math`, `itertools`, `symmetry` and `cardinality` never need one.
+- **labels** `cs:` names a block. `threads.inside("Action.cs").count()` counts the threads in it, `threads.at(...)` those about to enter, including ones blocked on its `require`. a thread blocked on the action's very first step hasn't started, so it isn't counted (put an `atomic: pass` before the label). a one-step block is never seen from inside, so give it two.
+- **any number (0, 1, MANY)** `cardinality.counter(0)` with `c.inc()` / `oneof c.dec()`, `cardinality.many(Role)` for a `symmetric role`, or `max_concurrent_actions: -1` for threads. a PASS covers every count. a FAIL is only a candidate until a fixed count reproduces it. the last two can't be combined, and MANY roles don't support liveness.
 - **types** `list`, `set`, `dict`, `bag`, `record(x=1)` (mutable), `struct(x=1)` (immutable), `enum`, and `genericset` / `genericmap` for non-hashable elements (local scope only).
 - **symmetry** `IDS = symmetry.nominal(name="id", limit=3)`, then `IDS.fresh()` or `oneof IDS.choices()`. `limit` is the max _coexisting_ values. `symmetric role` for interchangeable actors, kept in a `bag()`.
 
@@ -223,6 +242,9 @@ always eventually assertion HasRoom:    # also: eventually always
 - **a parked action can starve a fair one** a multi-step action stuck between yields holds a `max_concurrent_actions` slot, and with every slot held nothing else runs. make it atomic or raise the cap.
 - **no bare `require` inside `parallel:`** put it above the block, or in an `atomic:` branch with what it guards.
 - **lists break symmetry** use `bag()` for symmetric roles.
+- **a `oneof` pick doesn't enable an action by itself** if nothing else runs on that path (say a false `if` follows), the path is dropped. add `else: pass`.
+- **`__id__` is reused** once its instance is deleted, so it isn't a unique token over time.
+- **per-action `max_concurrent_actions` can't exceed the global one** raise both, or use `-1`.
 - **define globals before the roles that read them** role `Init` misses later ones.
 - **no tuple unpacking in `for`** and no `is`. use `for k in d: v = d[k]` and `== None`.
 
@@ -240,13 +262,15 @@ Any:key=1
 Client.Send" --trace-extend 1 spec.fizz                          # replay a trace
 ```
 
-exit 137 means the budget ran out, which is inconclusive and not a pass. never use the default `SIGTERM`, even with `-k`: fizzbee answers it with `Interrupted.` and a verdict over the partial graph, so it can print a bogus `PASSED`. check for exit 137 and `Interrupted.` before grepping for `PASSED` / `FAILED`.
+exit 137 means the budget ran out, which is inconclusive and not a pass. `-s KILL` matters below 0.6, where the default `SIGTERM` gets a verdict over the partial graph and so a possible bogus `PASSED`. from 0.6 on an interrupted run prints `Model checker stopped` and no verdict. either way, treat exit 137 or `Interrupted.` as no result before grepping for `PASSED` / `FAILED`.
 
 - **output** each run writes `out/run_<timestamp>/` and a `<spec>.json` next to the spec. `graph.dot` is only there under 250 nodes, `error-graph.dot` on failure. render with `dot -Tsvg`.
 - **traces** one transition per line, without `Init` or `[fn.call]` suffixes, with `Any:var=value` for picks. `--trace-extend N` shows what is enabled `N` steps past the end.
 - **strategies** `--exploration_strategy dfs` or `random` saves ram, but under a `max_actions` cap only bfs covers the whole bounded prefix.
 - **simulation proves nothing** it skips liveness, only warns on an unseen `exists`, and turns symmetry reduction off.
-- **`--experimental_processed_queue`** cuts bfs queue ram ~10x.
+- **`--experimental_incremental_liveness`** checks liveness as the graph grows and stops at the first violation. same verdict, sooner on a big failing model. bfs only.
+- **symmetry can hide liveness violations** when fair actions sit on symmetric roles. fizz warns, so rerun with `--no-symmetry-reduction`.
+- **state counts moved in 0.6** soundness fixes add nodes, so don't compare against older baselines.
 
 ## debugging
 
