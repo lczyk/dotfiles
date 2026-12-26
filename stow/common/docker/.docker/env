@@ -3,6 +3,7 @@
 case ":${PATH}:" in
 *:"$HOME/.docker/bin":*) ;;
 *)
-    export PATH="$HOME/.docker/bin:$PATH"
+    # last, so docker desktop's binaries never shadow other installs
+    export PATH="$PATH:$HOME/.docker/bin"
     ;;
 esac
