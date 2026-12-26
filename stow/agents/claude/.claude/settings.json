@@ -110,10 +110,7 @@
     "chrome-devtools-mcp:cookie-debugging": "off",
     "chrome-devtools-mcp:debug-optimize-lcp": "off",
     "chrome-devtools-mcp:memory-leak-debugging": "off",
-    "chrome-devtools-mcp:troubleshooting": "off",
-    "fizz-check": "off",
-    "fizz-mbt": "off",
-    "fizz-spec": "off"
+    "chrome-devtools-mcp:troubleshooting": "off"
   },
   "skipDangerousModePermissionPrompt": true,
   "statusLine": {

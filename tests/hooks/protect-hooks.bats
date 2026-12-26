@@ -82,6 +82,7 @@ fire_write() {
         "$HOME/.copilot/copilot-instructions.md" "$HOME/.copilot/skills/x/SKILL.md" \
         "$HOME/.config/opencode/AGENTS.md" "$HOME/.config/hax/AGENTS.md" \
         "$HOME/.config/hax/config.json" "$HOME/.config/hax/skills/x/SKILL.md" \
+        "$HOME/.pi/agent/skills/x/SKILL.md" \
         "$HOME/.config/opencode/plugin/safety.ts" "$HOME/.config/opencode/opencode.json"; do
         run fire_write "$path"
         [ "$status" -eq 2 ] || { echo "allowed: $path"; false; }
@@ -97,6 +98,7 @@ fire_write() {
         "$REPO/stow/agents/codex/.codex/AGENTS.md" \
         "$REPO/stow/agents/hax/.config/hax/AGENTS.md" \
         "$REPO/stow/agents/hax/.config/hax/config.json" \
+        "$REPO/stow/agents/pi/.pi/agent/skills/x/SKILL.md" \
         "$REPO/stow/agents/opencode/.config/opencode/plugin/safety.ts" \
         "$REPO/stow/agents/opencode/.config/opencode/opencode.json"; do
         run fire_write "$path"

@@ -128,6 +128,8 @@ PROTECTED_GLOBS=(
     "$HOME/.config/hax/config.json"
     "$HOME/.config/hax/skills"
     "$HOME/.config/hax/skills/*"
+    "$HOME/.pi/agent/skills"
+    "$HOME/.pi/agent/skills/*"
     # the dirs themselves: a cp / mv / tee naming only the dir lands a file on
     # the protected config inside. reads are excused by command, not by path.
     "$HOME/.codex"
@@ -176,6 +178,8 @@ PROTECTED_GLOBS=(
     '*/stow/agents/hax/.config/hax/config.json'
     '*/stow/agents/hax/.config/hax/skills'
     '*/stow/agents/hax/.config/hax/skills/*'
+    '*/stow/agents/pi/.pi/agent/skills'
+    '*/stow/agents/pi/.pi/agent/skills/*'
 )
 
 # commands that cannot modify their arguments. deliberately excludes the ones

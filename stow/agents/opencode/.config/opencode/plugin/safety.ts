@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 
 const CONFIG_HOME = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
-const EVALUATOR = path.join(CONFIG_HOME, "agents", "hooks", "evaluate.sh");
+const EVALUATOR = process.env.AGENT_HOOK_EVALUATOR ||
+  path.join(CONFIG_HOME, "agents", "hooks", "evaluate.sh");
 
 type Request =
   | { version: 1; operation: "shell"; command: string }
@@ -59,15 +60,23 @@ function patchText(args: unknown): string | null {
   return null;
 }
 
+// deletes and the old side of a rename are writes too. keep this in step with
+// patchPaths in the copilot adapter and _patch_request in agents/hooks/adapter.sh.
 function patchPaths(patch: string): string[] {
   const paths = new Set<string>();
   for (const line of patch.split(/\r?\n/)) {
-    const custom = line.match(/^\*\*\* (?:Add|Update) File: (.*)$/) ||
+    const custom = line.match(/^\*\*\* (?:Add|Update|Delete) File: (.*)$/) ||
       line.match(/^\*\*\* Move to: (.*)$/);
     if (custom) paths.add(custom[1]);
 
-    const unified = line.match(/^\+\+\+ b\/(.*)$/);
+    const unified = line.match(/^\+\+\+ "?b\/([^"]*)"?$/) || line.match(/^--- "?a\/([^"]*)"?$/);
     if (unified) paths.add(unified[1]);
+
+    const renamed = line.match(/^(?:rename|copy) (?:from|to) "?([^"]*)"?$/);
+    if (renamed) paths.add(renamed[1]);
+
+    const gitDiff = line.match(/^diff --git "?a\/([^ "]*)/);
+    if (gitDiff) paths.add(gitDiff[1]);
   }
   return [...paths];
 }
@@ -102,7 +111,6 @@ export default (async () => {
 
         const paths = patchPaths(patch);
         if (paths.length === 0) {
-          if (/^\*\*\* Delete File: |^\+\+\+ \/dev\/null$/m.test(patch)) return;
           throw new Error("BLOCKED: cannot inspect OpenCode patch destinations");
         }
         runEvaluator({ version: 1, operation: "write", write_paths: paths });

@@ -1,35 +1,29 @@
 ---
 name: fizz
-description: entry point for fizzbee work. routes a plain-language request to the right fizz skill (fizz-spec, fizz-check, fizz-debug, fizz-mbt), runs the whole model-and-check method for `/fizz <target>`, or prints usage when the intent is unclear. use when the user runs /fizz (with a target, a request, or bare), says "fizz help", or wants to model, formally specify, prove, model-check or "reason about" a design, invariants, liveness, races, caches, retries, polling loops, lifecycles, or asks what a fizzbee / tla+ style spec would catch -- even if they never say "fizzbee". not for pure functions or parsers (table tests) and not for crashes (plain tests).
+description: model, check and debug designs with fizzbee. runs the whole model-and-check method for `/fizz <target>`, handles a narrower request (write or review a .fizz spec, run the checker or simulator, debug a failing or slow run), or prints usage when the intent is unclear. use when the user runs /fizz (with a target, a request, or bare), says "fizz help", works on a .fizz file, or wants to model, formally specify, prove, model-check or "reason about" a design, invariants, liveness, races, caches, retries, polling loops, lifecycles, or asks what a fizzbee / tla+ style spec would catch -- even if they never say "fizzbee". not for pure functions or parsers (table tests) and not for crashes (plain tests).
 ---
 
 # fizz
 
-entry point for fizzbee work. the four sibling `fizz-*` skills are vendored from the [fizzbee repo](https://github.com/fizzbee-io/fizzbee) (see `NOTICE-fizz.md`) and cover the language, cli, debugging and mbt. this skill routes to them and adds the workflow they leave out: boundary, requirements, mutation-testing, and deciding whether to keep the spec.
-
 `/fizz` does one of three things:
 
-- **route** load the matching sibling `SKILL.md` (`../fizz-spec/SKILL.md` for writing / editing / reviewing a spec, `fizz-check` for running / simulating / tracing, `fizz-debug` for failures / timeouts / state explosions, `fizz-mbt` for model-based tests) and follow it with the request.
-- **method** for `/fizz <target>` (component, file, feature or sentence), run the 7-step process below, loading sibling skills as needed.
+- **method** for `/fizz <target>` (component, file, feature or sentence), run the 7-step process below.
+- **request** for a narrower ask, go straight to the part that covers it: [language](#language) for writing or reviewing a spec, [running](#running) for checks, simulations and traces, [debugging](#debugging) for failures, timeouts and state explosions.
 - **usage** for no args, "help" or unclear intent, print this block verbatim and stop (don't guess):
 
 ```
 fizz -- fizzbee formal modelling
 
-skills:
-  /fizz <target>          model a component: requirements, spec, check, mutate
-  /fizz-spec <request>    write, edit or review a .fizz spec
-  /fizz-check <spec>      run the checker or the simulator, read the output
-  /fizz-debug <spec>      a run that fails, is slow or has the wrong state count
-  /fizz-mbt <spec>        model-based tests against a real system
-
 usage:
-  /fizz <path>            (a component, file, feature or sentence)
-  /fizz-check spec.fizz
-  or plain language: "model the retry loop", "why does this spec fail"
+  /fizz <target>          model a component, file, feature or sentence:
+                          requirements, spec, check, mutate
+  /fizz <request>         "review cache.fizz", "run spec.fizz",
+                          "why does this spec fail", "model the retry loop"
 
 docs: https://github.com/fizzbee-io/fizzbee (language reference, gotchas, examples)
 ```
+
+model-based tests that drive a real system from a spec (`fizz mbt-scaffold`, `fizzbee-mbt-server`) aren't covered here. start from the [examples](https://github.com/fizzbee-io/fizzbee-mbt-examples).
 
 ## the method
 
@@ -68,7 +62,7 @@ put a numbered ears list in the spec's header comment before modelling:
 
 ### 3. model
 
-one `<component>.fizz` file: frontmatter, header comment (scope, run command, requirements, design decisions), constants, funcs, `action Init`, actions, assertions. `fizz-spec` covers the language.
+one `<component>.fizz` file: frontmatter, header comment (scope, run command, requirements, design decisions), constants, funcs, roles, `action Init`, actions, assertions. see [language](#language) for the syntax.
 
 #### modelling habits
 
@@ -99,7 +93,7 @@ one `<component>.fizz` file: frontmatter, header comment (scope, run command, re
 
 ### 5. run and read
 
-use `fizz-check` to run and `fizz-debug` for failures or slowdowns. wrap every fizzbee call in `timeout -s KILL` (see `fizz-check` on why `SIGTERM` is unsafe and how to guard against `Interrupted.` / exit 137). don't fan out many heavy `fizz` runs in parallel on a shared machine.
+see [running](#running) for the commands and [debugging](#debugging) for failures or slowdowns. simulate a few seeds first, then model-check small constants. don't fan out many heavy `fizz` runs in parallel on a shared machine.
 
 classify counterexamples as **property wrong** (over-specified assertion), **model wrong** (spec allows impossible code behaviour), or **real finding** (bug or requirement hole -- bring a two-line trace + options to the user and record the decision). a `max_actions` exhaustion looks like a liveness failure ending in `stutter` -- adjust bounds, don't weaken the property.
 
@@ -150,3 +144,115 @@ keeping the spec is the user's call -- never commit unless asked. if kept:
 - mutation table
 - what the model leaves out (startup, torn reads, abstractions)
 - whether to keep and commit the spec, unless already decided
+
+## language
+
+python-like, built on starlark.
+
+```python
+---
+deadlock_detection: true        # false for interactive apps
+options:
+  max_actions: 100
+  max_concurrent_actions: 2     # 1 for single-user apps
+  crash_on_yield: false         # true = roles may crash at any yield point
+action_options:
+  "Client.Send":                # or a top-level action's bare name
+    max_actions: 3
+---
+
+MAX = 3
+State = enum('IDLE', 'BUSY')
+
+@state(ephemeral=['cache'])     # reset on crash, other self.* fields persist
+role Server:
+    action Init:
+        self.data = {}
+        self.cache = {}
+
+    atomic func Read(key):      # funcs take params and return, actions don't
+        return self.data.get(key, None)
+
+role Client:
+    action Init:
+        self.got = None
+
+    atomic action Send:
+        v = server.Read("k")    # bind a cross-role result to a local first
+        self.got = v
+
+action Init:                    # runs once, its variables become global state
+    server = Server()
+    client = Client()
+    queue = []
+
+atomic fair action Produce:     # [atomic | serial | parallel | oneof] [fair | fair+] action
+    require len(queue) < MAX    # false disables the action
+    x = oneof [1, 2, 3]         # nondeterministic pick
+    queue.append(x)
+
+atomic fair action Consume:
+    require len(queue) > 0
+    queue.pop(0)
+
+always assertion Bounded:
+    return len(queue) <= MAX
+
+exists assertion Fills:
+    return len(queue) == MAX
+
+transition assertion OneAtATime(before, after):
+    return len(after.queue) <= len(before.queue) + 1
+
+always eventually assertion HasRoom:    # also: eventually always
+    return len(queue) < MAX
+```
+
+- **yields** an action is serial by default and yields between statements. `atomic:`, `serial:`, `parallel:` and `oneof:` also work as blocks inside one.
+- **enabled** an action counts as enabled only once it runs a simple statement (`=`, a method call, `pass`).
+- **fairness** `fair` (weak) covers an action that stays enabled, `fair+` one that is enabled on and off.
+- **types** `list`, `set`, `dict`, `bag`, `record(x=1)` (mutable), `struct(x=1)` (immutable), `enum`, and `genericset` / `genericmap` for non-hashable elements (local scope only).
+- **symmetry** `IDS = symmetry.nominal(name="id", limit=3)`, then `IDS.fresh()` or `oneof IDS.choices()`. `limit` is the max _coexisting_ values. `symmetric role` for interchangeable actors, kept in a `bag()`.
+
+### gotchas
+
+- **`self.x = role.fn()` crashes** bind a local on the line before. fizz funcs are callable only from an atomic context or inside a role.
+- **`require` is not an assertion** `require x >= 0` silently disables the action, so a violation never shows.
+- **never `any`** it's the deprecated spelling of `oneof`, not python's. use `all([...])` or `len([x for x in xs if cond]) > 0`.
+- **empty `oneof` disables the action** no length check needed.
+- **a parked action can starve a fair one** a multi-step action stuck between yields holds a `max_concurrent_actions` slot, and with every slot held nothing else runs. make it atomic or raise the cap.
+- **no bare `require` inside `parallel:`** put it above the block, or in an `atomic:` branch with what it guards.
+- **lists break symmetry** use `bag()` for symmetric roles.
+- **define globals before the roles that read them** role `Init` misses later ones.
+- **no tuple unpacking in `for`** and no `is`. use `for k in d: v = d[k]` and `== None`.
+
+## running
+
+wrap every `fizz` call in `timeout -s KILL`:
+
+```sh
+timeout -s KILL 60 fizz spec.fizz                                # model-check (bfs)
+timeout -s KILL 30 fizz -x --max_runs 1 --seed 42 spec.fizz      # simulate one path
+timeout -s KILL 60 fizz --preinit-hook "NUM_CLIENTS=2
+NUM_SERVERS=1" spec.fizz                                         # override constants
+timeout -s KILL 30 fizz --trace "Server.Write
+Any:key=1
+Client.Send" --trace-extend 1 spec.fizz                          # replay a trace
+```
+
+exit 137 means the budget ran out, which is inconclusive and not a pass. never use the default `SIGTERM`, even with `-k`: fizzbee answers it with `Interrupted.` and a verdict over the partial graph, so it can print a bogus `PASSED`. check for exit 137 and `Interrupted.` before grepping for `PASSED` / `FAILED`.
+
+- **output** each run writes `out/run_<timestamp>/` and a `<spec>.json` next to the spec. `graph.dot` is only there under 250 nodes, `error-graph.dot` on failure. render with `dot -Tsvg`.
+- **traces** one transition per line, without `Init` or `[fn.call]` suffixes, with `Any:var=value` for picks. `--trace-extend N` shows what is enabled `N` steps past the end.
+- **strategies** `--exploration_strategy dfs` or `random` saves ram, but under a `max_actions` cap only bfs covers the whole bounded prefix.
+- **simulation proves nothing** it skips liveness, only warns on an unseen `exists`, and turns symmetry reduction off.
+- **`--experimental_processed_queue`** cuts bfs queue ram ~10x.
+
+## debugging
+
+- **FAILED** read the counterexample, replay it with `--trace` and `--trace-extend 1`, then shrink constants until the graph renders.
+- **trace stops early** `Trace execution incomplete` means a false `require`, a full symmetry `limit` or a misspelt action name.
+- **PASSED, but it shouldn't** look for an action that never fires (simulate, then grep its name in `graph.dot`), a `require` standing in for an assertion, or an overridden constant read inside a top-level `def`.
+- **transition assertion fails at the start** it's missing the stutter case.
+- **too many states** put symmetric roles in a `bag()`, tighten `limit`, drop dead symmetric values, and set `max_concurrent_actions: 1` for single-user models. replace list-building `for` loops with comprehensions and loop + `require` with `require all([...])`, since each iteration yields.
+- **slow** shrink constants, comment out assertions one at a time to find a slow one, or run with `--internal_profile`.

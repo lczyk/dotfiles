@@ -31,6 +31,19 @@ COMMON_DIRS  := $(shell find $(STOW_COMMON) -mindepth 1 -maxdepth 1 -type d | se
 AGENTS_DIRS  := $(shell find $(STOW_AGENTS) -mindepth 1 -maxdepth 1 -type d | sed 's|^$(STOW_AGENTS)/||' | sort)
 PROFILE_DIRS := $(shell [ -d $(STOW_PROFILE) ] && find $(STOW_PROFILE) -mindepth 1 -maxdepth 1 -type d | sed 's|^$(STOW_PROFILE)/||' | sort)
 
+STOW_PACKAGES   := $(COMMON_DIRS:%=$(STOW_COMMON)/%) $(AGENTS_DIRS:%=$(STOW_AGENTS)/%) $(PROFILE_DIRS:%=$(STOW_PROFILE)/%)
+UNSTOW_PACKAGES := $(PROFILE_DIRS:%=$(STOW_PROFILE)/%) $(AGENTS_DIRS:%=$(STOW_AGENTS)/%) $(COMMON_DIRS:%=$(STOW_COMMON)/%)
+
+# $(call each_package,<stow-action>,<verb>,<packages>): one failure doesn't
+# stop the rest, but the target still fails and names every package that did.
+define each_package
+@failed=; for p in $(3); do \
+	if stow $(1) --no-folding $(STOW_IGNORE) --dir="$${p%/*}" --target=$(STOW_TARGET) "$${p##*/}"; \
+	then echo "$(2) $${p#stow/}"; else failed="$$failed $${p#stow/}"; fi; \
+done; \
+if [ -n "$$failed" ]; then echo "failed to $(2):$$failed" >&2; exit 1; fi
+endef
+
 help:  ## Show this help
 	@echo "Profile: $(PROFILE) (override with PROFILE=mac|x1|armstrong)"
 	@echo "Available targets:"
@@ -52,27 +65,11 @@ install: build  ## Symlink rust binaries into ~/.local/bin
 
 .PHONY: stow
 stow:  ## Stow common + agents + $(PROFILE) packages into $$HOME
-	@for d in $(COMMON_DIRS); do \
-		stow --restow --no-folding $(STOW_IGNORE) --dir=$(STOW_COMMON) --target=$(STOW_TARGET) "$$d" && echo "Stowed common/$$d" || echo "Failed common/$$d"; \
-	done
-	@for d in $(AGENTS_DIRS); do \
-		stow --restow --no-folding $(STOW_IGNORE) --dir=$(STOW_AGENTS) --target=$(STOW_TARGET) "$$d" && echo "Stowed agents/$$d" || echo "Failed agents/$$d"; \
-	done
-	@for d in $(PROFILE_DIRS); do \
-		stow --restow --dir=$(STOW_PROFILE) --target=$(STOW_TARGET) "$$d" && echo "Stowed $(PROFILE)/$$d" || echo "Failed $(PROFILE)/$$d"; \
-	done
+	$(call each_package,--restow,stow,$(STOW_PACKAGES))
 
 .PHONY: unstow
-unstow:  ## Unstow common + $(PROFILE) packages from $$HOME
-	@for d in $(PROFILE_DIRS); do \
-		stow --delete --dir=$(STOW_PROFILE) --target=$(STOW_TARGET) "$$d" && echo "Unstowed $(PROFILE)/$$d" || echo "Failed $(PROFILE)/$$d"; \
-	done
-	@for d in $(AGENTS_DIRS); do \
-		stow --delete --no-folding $(STOW_IGNORE) --dir=$(STOW_AGENTS) --target=$(STOW_TARGET) "$$d" && echo "Unstowed agents/$$d" || echo "Failed agents/$$d"; \
-	done
-	@for d in $(COMMON_DIRS); do \
-		stow --delete --no-folding $(STOW_IGNORE) --dir=$(STOW_COMMON) --target=$(STOW_TARGET) "$$d" && echo "Unstowed common/$$d" || echo "Failed common/$$d"; \
-	done
+unstow:  ## Unstow common + agents + $(PROFILE) packages from $$HOME
+	$(call each_package,--delete,unstow,$(UNSTOW_PACKAGES))
 
 .PHONY: list-stow
 list-stow:  ## List dotfile packages discovered for stow
@@ -91,7 +88,7 @@ normalize:  ## Restage filtered agent settings and config (whole files, working-
 		|| echo "agent settings restaged, working-tree edits included -- check git diff --cached, then commit"
 
 .PHONY: test
-test: test-cargo test-hooks test-agents test-statusline test-fish test-local test-debx test-git test-py test-auto-commit test-gh-retry  ## Run all tests (rust + bats + pytest + self-tests)
+test: test-cargo test-hooks test-agents test-statusline test-fish test-local test-debx test-git test-py test-auto-commit test-gh-retry test-lxc-throwaway  ## Run all tests (rust + bats + pytest + self-tests)
 
 .PHONY: test-cargo
 test-cargo: $(addprefix test-cargo-,$(CARGO_BINS))  ## cargo test all rust binaries
@@ -123,6 +120,10 @@ test-local:  ## Run bats tests for ~/.local/bin scripts
 .PHONY: test-gh-retry
 test-gh-retry:  ## Run gh-retry built-in self-test
 	ruby stow/common/local/.local/bin/gh-retry.rb --test
+
+.PHONY: test-lxc-throwaway
+test-lxc-throwaway:  ## Run lxc-throwaway built-in self-test
+	ruby stow/common/local/.local/bin/lxc-throwaway.rb --test
 
 .PHONY: test-debx
 test-debx:  ## Run bats tests for debx

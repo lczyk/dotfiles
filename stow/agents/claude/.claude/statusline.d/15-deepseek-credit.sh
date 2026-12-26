@@ -17,22 +17,6 @@ case "${ANTHROPIC_BASE_URL:-}" in
        esac ;;
 esac
 
-# alt: detect from the statusline json payload instead of env vars. lets you
-# show credit even when ANTHROPIC_BASE_URL / ANTHROPIC_MODEL aren't exported
-# (the model id in the payload still reflects the active provider).
-#
-# INPUT=$(cat)
-# if command -v jq >/dev/null 2>&1; then
-#     model_id=$(printf '%s' "$INPUT" | jq -r '.model.id // empty' 2>/dev/null)
-# else
-#     model_id=$(printf '%s' "$INPUT" | tr '\n' ' ' \
-#         | sed -n 's/.*"model"[^{]*{[^}]*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
-# fi
-# case "$model_id" in
-#     deepseek*) ;;
-#     *) exit 0 ;;
-# esac
-
 CACHE_DIR="${XDG_CACHE_HOME:-/tmp}"
 CACHE_FILE="$CACHE_DIR/claude-deepseek-balance"
 CACHE_TTL=120

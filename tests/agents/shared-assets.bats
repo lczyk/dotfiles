@@ -4,6 +4,14 @@
 setup() {
     REPO="$BATS_TEST_DIRNAME/../.."
     TARGET="$BATS_TEST_TMPDIR/home"
+    SKILLS="$REPO/stow/agents/skills/.config/agents/skills"
+    # <package>:<skill dir>, the dir being the same in the package and in $HOME
+    SKILL_DIRS=(claude:.claude/skills codex:.codex/skills copilot:.copilot/skills
+        hax:.config/hax/skills pi:.pi/agent/skills)
+}
+
+skill_names() {
+    (cd "$SKILLS" && printf '%s\n' */SKILL.md) | sed 's|/SKILL.md$||'
 }
 
 @test "canonical shared agent sources exist" {
@@ -15,24 +23,22 @@ setup() {
     done
 }
 
-@test "instruction and skill shims point at canonical shared sources" {
+@test "instruction shims point at the canonical shared source" {
     [ "$(readlink "$REPO/stow/agents/claude/.claude/CLAUDE.md")" = "../../guidance/.config/agents/guidance/workflow.md" ]
     [ "$(readlink "$REPO/stow/agents/copilot/.copilot/copilot-instructions.md")" = "../../guidance/.config/agents/guidance/workflow.md" ]
     [ "$(readlink "$REPO/stow/agents/opencode/.config/opencode/AGENTS.md")" = "../../../guidance/.config/agents/guidance/workflow.md" ]
+}
 
-    for harness in claude codex copilot; do
-        for skill in caveman caveman-commit grill-me lofi to-issue fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests tighten-prose; do
-            [ "$(readlink "$REPO/stow/agents/$harness/.${harness}/skills/$skill")" = "../../../skills/.config/agents/skills/$skill" ]
+@test "every harness links every shared skill and nothing else" {
+    want=$(skill_names)
+    [ -n "$want" ]
+    for entry in "${SKILL_DIRS[@]}"; do
+        dir="$REPO/stow/agents/${entry%%:*}/${entry#*:}"
+        diff <(printf '%s\n' "$want" | sort) <(ls "$dir" | sort) || { echo "skills differ: $entry"; false; }
+        for skill in $want; do
+            [[ "$(readlink "$dir/$skill")" == ../* ]] || { echo "not a relative link: $entry/$skill"; false; }
+            [ "$dir/$skill" -ef "$SKILLS/$skill" ] || { echo "wrong target: $entry/$skill"; false; }
         done
-    done
-    [ "$(readlink "$REPO/stow/agents/claude/.claude/skills/to-pr")" = "../../../skills/.config/agents/skills/to-pr" ]
-
-    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests tighten-prose; do
-        [ "$(readlink "$REPO/stow/agents/hax/.config/hax/skills/$skill")" = "../../../../skills/.config/agents/skills/$skill" ]
-    done
-
-    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests tighten-prose; do
-        [ "$(readlink "$REPO/stow/agents/pi/.pi/agent/skills/$skill")" = "../../../../skills/.config/agents/skills/$skill" ]
     done
 }
 
@@ -55,9 +61,21 @@ setup() {
         "$TARGET/.config/opencode/AGENTS.md"; do
         [ -r "$path" ]
     done
-    for skill in caveman caveman-commit grill-me lofi to-issue to-pr fizz fizz-check fizz-debug fizz-mbt fizz-spec anneal-review tighten-tests tighten-prose; do
-        [ -r "$TARGET/.pi/agent/skills/$skill/SKILL.md" ]
+    for entry in "${SKILL_DIRS[@]}"; do
+        for skill in $(skill_names); do
+            [ -r "$TARGET/${entry#*:}/$skill/SKILL.md" ] || { echo "not stowed: $entry/$skill"; false; }
+        done
     done
+}
+
+@test "make stow fails and names the failed package, after trying the rest" {
+    mkdir -p "$TARGET/.config/git"
+    echo mine >"$TARGET/.config/git/config"
+    run make -C "$REPO" stow STOW_TARGET="$TARGET"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"failed to stow: common/git"* ]]
+    [ "$(cat "$TARGET/.config/git/config")" = mine ]
+    [ -r "$TARGET/.claude/CLAUDE.md" ]
 }
 
 @test "adapters use shared sources and state" {
