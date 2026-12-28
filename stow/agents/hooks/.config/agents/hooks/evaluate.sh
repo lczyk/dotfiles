@@ -114,6 +114,7 @@ function main() {
                 enforce-log-suffix.sh
                 enforce-tmp-ai.sh
                 enforce-rm-guard.sh
+                enforce-small-commands.sh
             )
             ;;
         (write)

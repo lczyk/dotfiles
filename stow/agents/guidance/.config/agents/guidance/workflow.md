@@ -28,6 +28,7 @@ verdicts and capabilities:
 - **stay local** no ssh or remote envs unless the prompt names host and purpose (`remote`).
 - **scratch lives in `/tmp/ai/`** writes elsewhere under `/tmp` (incl. harness scratchpads) are blocked. use `mktemp -p /tmp/ai` or unique paths (never shared `/tmp/ai/msg`). logs go in `/tmp/ai/log/<name>.log`, piped through `tee /tmp/ai/log/<name>.log` before `| tail` / `| head`.
 - **share reusable tools in `/tmp/ai/bin/`** before writing a general helper, check `head -3 /tmp/ai/bin/*`, and read a tool before running it. add one only if it would help in an unrelated repo: descriptive name, takes args, no hardcoded paths, usage comment at the top. call by full path, never edit an existing one in place. task-specific scripts stay out.
+- **small shell commands** one step per command, short enough to review at a glance. write files with the file-write tool, never a heredoc. run independent steps as parallel calls.
 - **shell may be bash or fish** (incl. over ssh). list explicit names instead of unmatched globs, `env FOO=bar <cmd>` not `export`, no backticks (`$(...)`, `&&`, `||`, `;` work in both).
 
 ## session conventions
