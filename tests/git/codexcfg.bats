@@ -84,6 +84,21 @@ EOF
     [ "${lines[0]}" = "[tui]" ]
 }
 
+@test "no trailing blank when last tables are stripped" {
+    input=$'[features]\nhooks = true\n\n[projects."/repo"]\ntrust_level = "trusted"\n\n[hooks.state]'
+    # the x keeps the command substitution from eating trailing newlines.
+    output=$(printf '%s\n' "$input" | filter_config; printf x)
+
+    [ "$output" = $'[features]\nhooks = true\nx' ]
+}
+
+@test "keeps blank lines between kept tables" {
+    input=$'[tui]\na = 1\n\n\n[projects."/repo"]\ntrust_level = "trusted"\n\n[features]\n\nhooks = true'
+    output=$(printf '%s\n' "$input" | filter_config; printf x)
+
+    [ "$output" = $'[tui]\na = 1\n\n\n\n[features]\n\nhooks = true\nx' ]
+}
+
 @test "preserves similarly named keys outside transient tables" {
     run filter_config <<'EOF'
 [custom]

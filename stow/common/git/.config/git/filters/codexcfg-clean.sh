@@ -29,12 +29,21 @@ is_transient_table($0) {
 
 /^\[/ {
     if (skipping) {
-        if (emitted) print ""
+        if (emitted) blanks++
         skipping = 0
     }
 }
 
+# held back until a kept line follows, so stripping the last tables leaves no
+# trailing blank.
+!skipping && /^$/ {
+    blanks++
+    emitted = 1
+    next
+}
+
 !skipping {
+    for (; blanks > 0; blanks--) print ""
     print
     emitted = 1
 }
