@@ -319,9 +319,12 @@ GPG_REASON="do not bypass commit signing -- ask user if you really need to"
 
 # installing software / packages globally. project-local dep resolution
 # (npm ci, uv sync, cargo build) is fine and not matched here.
+#
+# apt takes flags before the subcommand, some with a value in the next word.
+APT_FLAGS_RE="( (-[a-zA-Z]*[acot]|--(option|config-file|target-release|default-release|host-architecture)) [^ ;|&]+| -[^ ;|&]+)*"
 INSTALL_PATTERNS=(
     "(^|[ ;|&])brew install"
-    "(^|[ ;|&])apt(-get)? install"
+    "(^|[ ;|&])apt(-get)?${APT_FLAGS_RE} install"
     "(^|[ ;|&])pip install"
     "(^|[ ;|&])pipx install"
     "(^|[ ;|&])uv pip install"

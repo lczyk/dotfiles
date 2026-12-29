@@ -499,6 +499,25 @@ gh api repos/o/r/issues -f title=x"
     done
 }
 
+# REGRESSION: a flag between apt and install slipped past the fence
+@test "blocks apt installs with flags before the subcommand" {
+    for cmd in "sudo apt-get -y install jq" "apt -y install jq" "apt-get -qq -y install jq" \
+        "apt-get --yes install jq" "apt-get -t noble-backports install jq" "apt-get -yt noble install jq" \
+        "apt-get -o Dpkg::Options::=--force-confold -y install jq" "apt-get --option Dpkg::Use-Pty=0 install jq" \
+        "sudo apt-get update && sudo apt-get -y install jq"; do
+        run fire "$cmd"
+        [ "$status" -eq 2 ] || { echo "allowed: $cmd"; false; }
+    done
+}
+
+@test "allows apt reads that mention install" {
+    for cmd in "apt list --installed" "apt search install" "apt -qq list install" "apt-cache policy install" \
+        "apt -v; ls install"; do
+        run fire "$cmd"
+        [ "$status" -eq 0 ] || { echo "blocked: $cmd"; false; }
+    done
+}
+
 @test "allows project-local installs and builds" {
     for cmd in "npm ci" "uv sync" "cargo build --release" "npm install"; do
         run fire "$cmd"
