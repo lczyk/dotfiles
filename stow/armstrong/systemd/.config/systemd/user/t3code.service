@@ -1,0 +1,20 @@
+[Unit]
+Description=t3 code server, published to the tailnet
+
+[Service]
+WorkingDirectory=%h
+# the user manager doesn't read the fish config, so agent CLIs aren't on its PATH.
+Environment=PATH=%h/.local/bin:%h/.npm-global/bin:%h/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
+Environment=DO_NOT_TRACK=1
+Environment=T3CODE_HOST=127.0.0.1
+# inherited by every agent t3 starts.
+Environment=AGENT_SESSION=1
+Environment=AGENT_UNFENCE=branch,push,pr
+# user units can't order after the system tailscaled.
+ExecStartPre=/usr/bin/tailscale wait --timeout=60s
+ExecStart=%h/.local/bin/t3 serve --tailscale-serve
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
