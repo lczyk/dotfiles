@@ -18,7 +18,7 @@ function main() {
     local first=1
     local script out
     for script in "$BADGE_DIR"/*; do
-        [ -f "$script" ] && [ -x "$script" ] || continue
+        [[ -f "$script" && -x "$script" ]] || continue
         out=$(printf '%s' "$INPUT" | "$script" 2>/dev/null)
         [ -z "$out" ] && continue
         if [ "$first" -eq 1 ]; then
