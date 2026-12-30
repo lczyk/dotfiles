@@ -510,6 +510,56 @@ gh api repos/o/r/issues -f title=x"
     done
 }
 
+# REGRESSION: the same hole in the other installers
+@test "blocks other installs with flags before the subcommand" {
+    for cmd in "brew -q install jq" "brew --verbose install jq" \
+        "pip -q install foo" "python3 -m pip --proxy http://p:1 install foo" "pip --no-cache-dir --timeout 5 install foo" \
+        "pipx --quiet install black" "uv -q pip install foo" "uv pip -q install foo" \
+        "uv --directory /tmp/ai/x tool install ruff" "uv -q tool -v install ruff" \
+        "yarn -s global add foo" "yarn --cwd web global -s add foo" \
+        "cargo -q install ripgrep" "cargo +nightly install ripgrep" "cargo --config net.offline=true install ripgrep" \
+        "cargo +nightly -Z unstable-options install ripgrep" "go -C tools install ./cmd/x"; do
+        run fire "$cmd"
+        [ "$status" -eq 2 ] || { echo "allowed: $cmd"; false; }
+    done
+}
+
+@test "blocks pip3, snap, gem and dpkg installs" {
+    for cmd in "pip3 install foo" "pip3.14 -q install foo" "sudo snap install jq" "snap --color never install jq" \
+        "gem install bundler" "gem -q install bundler" "sudo dpkg -i foo.deb" "dpkg --install foo.deb" \
+        "dpkg --force-confold -i foo.deb" "dpkg -iE foo.deb"; do
+        run fire "$cmd"
+        [ "$status" -eq 2 ] || { echo "allowed: $cmd"; false; }
+    done
+}
+
+@test "allows pip3, snap, gem and dpkg reads" {
+    for cmd in "pip3 list" "pip3 show install" "snap list" "snap info install" "gem list -i bundler" \
+        "dpkg -l | grep -i jq" "dpkg -s jq" "dpkg -I foo.deb" "dpkg --info foo.deb" "dpkg-deb -x foo.deb out"; do
+        run fire "$cmd"
+        [ "$status" -eq 0 ] || { echo "blocked: $cmd"; false; }
+    done
+}
+
+@test "blocks a global npm / pnpm install wherever the -g sits" {
+    for cmd in "npm -g install foo" "npm --global i foo" "npm install foo -g" "npm i foo bar --global" \
+        "npm --loglevel error install -g foo" "npm -g --silent install foo" "npm install --no-audit -g foo" \
+        "pnpm -g add foo" "pnpm add foo -g" "pnpm --dir web add --global foo"; do
+        run fire "$cmd"
+        [ "$status" -eq 2 ] || { echo "allowed: $cmd"; false; }
+    done
+}
+
+@test "allows local commands that look like a flagged install" {
+    for cmd in "npm --prefix web install" "npm -w pkg install foo" "npm install && ls -g" "npm ls -g" \
+        "npm --silent run install" "pnpm -C web add foo" "yarn --cwd web add foo" "uv --directory x sync" \
+        "cargo -q test install" "cargo +nightly build" "go -C tools test ./install" "pip -q show install" \
+        "brew -v info install"; do
+        run fire "$cmd"
+        [ "$status" -eq 0 ] || { echo "blocked: $cmd"; false; }
+    done
+}
+
 @test "allows apt reads that mention install" {
     for cmd in "apt list --installed" "apt search install" "apt -qq list install" "apt-cache policy install" \
         "apt -v; ls install"; do

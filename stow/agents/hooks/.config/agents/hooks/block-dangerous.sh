@@ -320,20 +320,26 @@ GPG_REASON="do not bypass commit signing -- ask user if you really need to"
 # installing software / packages globally. project-local dep resolution
 # (npm ci, uv sync, cargo build) is fine and not matched here.
 #
-# apt takes flags before the subcommand, some with a value in the next word.
-APT_FLAGS_RE="( (-[a-zA-Z]*[acot]|--(option|config-file|target-release|default-release|host-architecture)) [^ ;|&]+| -[^ ;|&]+)*"
+# every tool takes flags before the subcommand. the ones whose value can be the
+# next word are listed, so a word after any other flag still reads as the
+# subcommand (`cargo -q test install`).
+INSTALL_VALUE_FLAGS_RE="-[a-zA-Z]*[acotwCFZ]|--(option|config-file|target-release|default-release|host-architecture|config|color|directory|project|cache-dir|python|log|proxy|retries|timeout|trusted-host|allow-insecure-host|cert|client-cert|prefix|registry|loglevel|workspace|userconfig|cache|dir|filter|reporter|cwd)"
+INSTALL_FLAGS_RE="( (${INSTALL_VALUE_FLAGS_RE}) [^ ;|&]+| -[^ ;|&]+)*"
 INSTALL_PATTERNS=(
-    "(^|[ ;|&])brew install"
-    "(^|[ ;|&])apt(-get)?${APT_FLAGS_RE} install"
-    "(^|[ ;|&])pip install"
-    "(^|[ ;|&])pipx install"
-    "(^|[ ;|&])uv pip install"
-    "(^|[ ;|&])uv tool install"
-    "(^|[ ;|&])npm (install|i) (-g|--global)"
-    "(^|[ ;|&])pnpm add (-g|--global)"
-    "(^|[ ;|&])yarn global add"
-    "(^|[ ;|&])cargo install"
-    "(^|[ ;|&])go install"
+    "(^|[ ;|&])brew${INSTALL_FLAGS_RE} install"
+    "(^|[ ;|&])apt(-get)?${INSTALL_FLAGS_RE} install"
+    "(^|[ ;|&])dpkg${INSTALL_FLAGS_RE} (-[a-zA-Z]*i[a-zA-Z]*|--install)( |$)"
+    "(^|[ ;|&])snap${INSTALL_FLAGS_RE} install"
+    "(^|[ ;|&])gem${INSTALL_FLAGS_RE} install"
+    "(^|[ ;|&])pip[0-9.]*${INSTALL_FLAGS_RE} install"
+    "(^|[ ;|&])pipx${INSTALL_FLAGS_RE} install"
+    "(^|[ ;|&])uv${INSTALL_FLAGS_RE} tool${INSTALL_FLAGS_RE} install"
+    # -g goes on either side of the subcommand, and after the package too.
+    "(^|[ ;|&])(npm${INSTALL_FLAGS_RE} (install|i)|pnpm${INSTALL_FLAGS_RE} add)( [^ ;|&]+)* (-g|--global)"
+    "(^|[ ;|&])(npm${INSTALL_FLAGS_RE} (-g|--global)${INSTALL_FLAGS_RE} (install|i)|pnpm${INSTALL_FLAGS_RE} (-g|--global)${INSTALL_FLAGS_RE} add)( |$)"
+    "(^|[ ;|&])yarn${INSTALL_FLAGS_RE} global${INSTALL_FLAGS_RE} add"
+    "(^|[ ;|&])cargo( \\+[^ ;|&]+)?${INSTALL_FLAGS_RE} install"
+    "(^|[ ;|&])go${INSTALL_FLAGS_RE} install"
 )
 INSTALL_REASON="user does not allow installing software / packages"
 
@@ -355,7 +361,7 @@ check() {
     shift
     for pat in "$@"; do
         if _grep_q "$COMMAND" "$pat"; then
-            echo "BLOCKED: command matches '$pat'. $reason" >&2
+            echo "BLOCKED: command matches '${pat//"$INSTALL_FLAGS_RE"/}'. $reason" >&2
             exit 2
         fi
     done
