@@ -131,6 +131,12 @@ skill_names() {
     [ "$status" -eq 0 ]
 }
 
+@test "claude settings turn attribution off" {
+    run jq -e '.attribution.commit == "" and .attribution.pr == ""' \
+        "$REPO/stow/agents/claude/.claude/settings.json"
+    [ "$status" -eq 0 ]
+}
+
 @test "copilot discovers stowed shared skills" {
     command -v copilot >/dev/null 2>&1 || skip "copilot is not installed"
     copilot_target="$BATS_TEST_TMPDIR/copilot-home"
