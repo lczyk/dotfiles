@@ -25,7 +25,9 @@ skill_names() {
 
 @test "instruction shims point at the canonical shared source" {
     [ "$(readlink "$REPO/stow/agents/claude/.claude/CLAUDE.md")" = "../../guidance/.config/agents/guidance/workflow.md" ]
+    [ "$(readlink "$REPO/stow/agents/codex/.codex/AGENTS.md")" = "../../guidance/.config/agents/guidance/workflow.md" ]
     [ "$(readlink "$REPO/stow/agents/copilot/.copilot/copilot-instructions.md")" = "../../guidance/.config/agents/guidance/workflow.md" ]
+    [ "$(readlink "$REPO/stow/agents/hax/.config/hax/AGENTS.md")" = "../../../guidance/.config/agents/guidance/workflow.md" ]
     [ "$(readlink "$REPO/stow/agents/opencode/.config/opencode/AGENTS.md")" = "../../../guidance/.config/agents/guidance/workflow.md" ]
 }
 
@@ -51,6 +53,7 @@ skill_names() {
         "$TARGET/.claude/CLAUDE.md" \
         "$TARGET/.config/agents/styles/lofi.md" \
         "$TARGET/.claude/skills/caveman/SKILL.md" \
+        "$TARGET/.codex/AGENTS.md" \
         "$TARGET/.codex/skills/caveman/SKILL.md" \
         "$TARGET/.copilot/copilot-instructions.md" \
         "$TARGET/.copilot/skills/caveman/SKILL.md" \
@@ -79,8 +82,11 @@ skill_names() {
 }
 
 @test "adapters use shared sources and state" {
-    run rg -F '$HOME/.config/agents/guidance/workflow.md' "$REPO/stow/agents/codex/.codex/hooks.json"
-    [ "$status" -eq 0 ]
+    # the instruction shims already load workflow.md, so nothing injects it again.
+    run rg -F 'workflow.md' \
+        "$REPO/stow/agents/codex/.codex/hooks.json" \
+        "$REPO/stow/agents/hax/.config/hax/config.json"
+    [ "$status" -eq 1 ]
 
     run rg -F 'agents/styles/lofi' \
         "$REPO/stow/agents/claude/.claude/settings.json" \

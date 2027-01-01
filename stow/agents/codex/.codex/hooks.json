@@ -24,11 +24,6 @@
       {
         "hooks": [
           {
-            "command": "cat \"$HOME/.config/agents/guidance/workflow.md\"",
-            "statusMessage": "Loading shared agent instructions...",
-            "type": "command"
-          },
-          {
             "command": "[ -f \"${AGENT_STATE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agents/state}/lofi-off\" ] || cat \"$HOME/.config/agents/styles/lofi.md\"",
             "statusMessage": "Loading lofi style...",
             "type": "command"
