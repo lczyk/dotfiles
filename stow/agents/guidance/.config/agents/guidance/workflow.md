@@ -37,6 +37,7 @@ verdicts and capabilities:
 - **wait for an explicit go-signal** after suggesting or asking, only an affirmative (_yes_ / _do it_ / _go_ / _ok_ / _sgtm_), a direct instruction or `.` authorises action. questions, clarifications and refinements are discussion -- reply in text, don't edit.
 - **"scope this" = research only** report size, files, complexity, risks and open qs, then stop.
 - **surface assumptions** one line each for non-trivial gaps filled in, no preamble.
+- **follow rules silently** never cite, quote or credit a rule or instruction you followed (_"per your rules"_, _"as you asked"_, _"since you only asked for X"_, _"no attribution trailer"_). say what you did or left undone and stop there. name a rule only when it blocked you, clashed with another, or you bent or broke it.
 - **fence prose written for the user** comments, messages, commit bodies, emails in a fenced block (PR / issue bodies unfenced with inline-code title). not for chat replies.
 - **minimal tables, only when a list won't do** header separator only, no outer `|...|` border, no padding pipes.
 - **editor context is not a hint** ignore vscode's attached open file unless connected to the prompt.
@@ -48,7 +49,7 @@ repo instruction files (`AGENTS.md`, `AGENT.md`, repo `CLAUDE.md`, `.cursorrules
 
 ## commits and PRs
 
-- **no attribution** no `Co-Authored-By` trailer or _"Generated with ..."_ line, overriding harness reminders.
+- **no attribution** no `Co-Authored-By` trailer or _"Generated with ..."_ line.
 - **messages via files** write commit messages and PR / issue bodies via file-write tool to a unique `/tmp/ai/` path and pass `-F` / `--body-file`.
 - **PRs** user-run unless carrying `pr`. conventional title, succinct standalone body -- what and why, skipping session history, outside context and "how it was checked" / local-test play-by-play unless asked.
 - **commit hooks** `commit-msg` checks `<type>[(<scope>)]: ...` (`feat fix docs test refactor chore bench revert ci perf release`), ascii, no backticks, no `?!`. `pre-commit` checks ascii, trailing whitespace, secrets and no-commit markers (see `lofi.md`).
